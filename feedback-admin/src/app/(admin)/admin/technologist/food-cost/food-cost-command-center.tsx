@@ -226,13 +226,15 @@ function FoodcostHeatmapCard({ heatmap, periodDays, spotId, totalLabel, token }:
                 const band = foodcostBand(value);
                 const bin = heatmap.bins[index];
                 const otherRate = method === "profit" ? cell.nettoFoodCostPercent : cell.foodCostPercent;
+                // Plain elements, not Typography: Typography forces the theme's colorText,
+                // which is dark-on-dark inside the tooltip; these inherit the tooltip's color.
                 const title = <Space direction="vertical" size={2}>
-                  <Typography.Text strong>{row.displayName} · {bin.from === bin.to ? bin.from : `${bin.from} — ${bin.to}`}</Typography.Text>
-                  <Typography.Text>Оплачено: {money(cell.payedSumMinor)}</Typography.Text>
-                  <Typography.Text>Унікальних товарів: {integerFormat.format(cell.distinctProducts)}</Typography.Text>
-                  <Typography.Text>Покриття: {integerFormat.format(cell.completedCells)}/{integerFormat.format(cell.expectedCells)} пар дата × магазин</Typography.Text>
-                  <Typography.Text>{methodName}: {formatFoodcostPercent(value)} · {statusLabel(value)}</Typography.Text>
-                  <Typography.Text type="secondary">Інша методика: {formatFoodcostPercent(otherRate)}</Typography.Text>
+                  <strong>{row.displayName} · {bin.from === bin.to ? bin.from : `${bin.from} — ${bin.to}`}</strong>
+                  <span>Оплачено: {money(cell.payedSumMinor)}</span>
+                  <span>Унікальних товарів: {integerFormat.format(cell.distinctProducts)}</span>
+                  <span>Покриття: {integerFormat.format(cell.completedCells)}/{integerFormat.format(cell.expectedCells)} пар дата × магазин</span>
+                  <span>{methodName}: {formatFoodcostPercent(value)} · {statusLabel(value)}</span>
+                  <span className="opacity-70">Інша методика: {formatFoodcostPercent(otherRate)}</span>
                 </Space>;
                 const content = <span className="inline-flex min-w-20 flex-col items-center rounded px-2 py-1 leading-tight"
                   style={{ ...bandStyle(value), border: `1px solid ${token.colorBorderSecondary}` }}>
