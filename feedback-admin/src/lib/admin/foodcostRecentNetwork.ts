@@ -7,7 +7,7 @@ import { lastThreeClosedKyivDates, posterSpotIds } from "./posterSalesSync";
 import { lastClosedKyivDates, type FoodcostPeriodDays } from "./foodcostPeriod";
 
 /**
- * Only the CURRENT Poster/v_stores roster is known. This deliberately does not
+ * Only the CURRENT Poster/v_foodcost_stores roster is known. This deliberately does not
  * claim historical network completeness for 7/14/30/60-day windows.
  */
 export async function loadVerifiedCurrentFoodcostSpotIds(signal?: AbortSignal): Promise<number[]> {
@@ -17,7 +17,7 @@ export async function loadVerifiedCurrentFoodcostSpotIds(signal?: AbortSignal): 
   const db = getServerSupabase();
   if (!db) throw new Error("supabase_missing");
 
-  const storeQuery = db.from("v_stores").select("id").order("id");
+  const storeQuery = db.from("v_foodcost_stores").select("id").order("id");
   const boundedStoreQuery = signal
     ? (typeof storeQuery.abortSignal === "function"
       ? storeQuery.abortSignal(signal) : (() => { throw new Error("supabase_abort_unsupported"); })())

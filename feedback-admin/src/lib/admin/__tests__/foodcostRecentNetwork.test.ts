@@ -38,6 +38,15 @@ afterEach(() => {
 });
 
 describe("current-roster recent network overview", () => {
+  it("uses the foodcost roster without changing the shared store directory", async () => {
+    const from = vi.fn(() => ({
+      select: () => ({ order: async () => ({ data: [{ id: 1 }, { id: 2 }], error: null }) }),
+    }));
+    mocked.getServerSupabase.mockReturnValue({ from });
+    await loadFoodcostRecentNetwork(new Date("2026-11-05T12:00:00Z"));
+    expect(from).toHaveBeenCalledExactlyOnceWith("v_foodcost_stores");
+  });
+
   it("checks both rosters and returns a strictly labelled three-day scope", async () => {
     const result = await loadFoodcostRecentNetwork(new Date("2026-09-24T12:00:00Z"));
     expect(mocked.posterRequest).toHaveBeenCalledWith("access.getSpots", {}, "test-token");
@@ -46,7 +55,7 @@ describe("current-roster recent network overview", () => {
       historicalRosterVerified: false, spotCount: 2, expectedCells: 6, status: "complete" });
   });
 
-  it("fails closed when Poster and v_stores disagree", async () => {
+  it("fails closed when Poster and v_foodcost_stores disagree", async () => {
     mocked.posterRequest.mockResolvedValueOnce([{ spot_id: "1" }, { spot_id: "3" }]);
     await expect(loadFoodcostRecentNetwork(new Date("2026-09-24T12:00:00Z")))
       .rejects.toThrow("foodcost_roster_mismatch");
@@ -84,7 +93,7 @@ describe("current-roster recent network overview", () => {
     }
   });
 
-  it("scopes one store only after checking the current Poster/v_stores roster", async () => {
+  it("scopes one store only after checking the current Poster/v_foodcost_stores roster", async () => {
     const result = await loadFoodcostRecentBreakdown(new Date("2026-09-24T12:00:00Z"), 2);
     expect(mocked.loadFoodcostSalesPeriod).toHaveBeenCalledWith(
       ["2026-09-23", "2026-09-22", "2026-09-21"], [2], undefined, { includeCategoriesByDate: true });

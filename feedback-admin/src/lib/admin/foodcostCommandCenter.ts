@@ -212,7 +212,7 @@ export async function loadFoodcostCommandCenter(selectedSpotId?: number,
   });
   const db = getServerSupabase();
   if (!db) throw new Error("supabase_missing");
-  const storeResult = await db.from("v_stores").select("id,name").order("name");
+  const storeResult = await db.from("v_foodcost_stores").select("id,name").order("name");
   if (storeResult.error) throw new Error("foodcost_roster_unavailable");
   const stores = (storeResult.data ?? []).map((row) => ({ id: Number(row.id), name: String(row.name) }));
   const actualIds = stores.map((row) => row.id).sort((a, b) => a - b);

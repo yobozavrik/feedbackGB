@@ -33,12 +33,12 @@ try {
   const { loadFoodcostOverview } = require("../src/lib/admin/foodcostOverview.ts");
   const db = getServerSupabase();
   if (!db) throw new Error("supabase_missing");
-  const stores = await db.from("v_stores").select("id").order("id");
+  const stores = await db.from("v_foodcost_stores").select("id").order("id");
   if (stores.error) throw new Error("stores_read_failed");
   const spotIds = (stores.data ?? []).map((row) => Number(row.id));
   const result = await loadFoodcostOverview(dateFrom, dateTo, spotIds);
   process.stdout.write(`${JSON.stringify({
-    scope: "current_active_v_stores", status: result.status,
+    scope: "current_active_v_foodcost_stores", status: result.status,
     dateFrom, dateTo, spotIds, expectedCells: result.expectedCells,
     completedCells: result.completedCells, missing: result.missing,
     sourceFetchedAt: result.sourceFetchedAt,

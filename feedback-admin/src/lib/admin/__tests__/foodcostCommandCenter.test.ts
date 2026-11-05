@@ -142,7 +142,7 @@ describe("foodcost A1 command-center read model", () => {
     mocked.loadFoodcostSalesPeriod.mockResolvedValueOnce({ status: "complete", expectedCells: 14,
       completedCells: 14, metrics: completeRecent().metrics, missing: [] });
     const catalogLookups: number[][] = [];
-    mocked.getServerSupabase.mockReturnValue({ from: (table: string) => table === "v_stores"
+    mocked.getServerSupabase.mockReturnValue({ from: (table: string) => table === "v_foodcost_stores"
       ? { select: () => ({ order: async () => ({ data: [{ id: 1, name: "А" }, { id: 2, name: "Б" }], error: null }) }) }
       : { select: () => ({ in: (_column: string, ids: number[]) => {
         catalogLookups.push(ids);
@@ -179,7 +179,7 @@ describe("foodcost A1 command-center read model", () => {
     mocked.loadFoodcostRecentBreakdown.mockResolvedValueOnce(recent);
     mocked.loadFoodcostSalesPeriod.mockResolvedValueOnce({ status: "complete", expectedCells: 14,
       completedCells: 14, metrics: completeRecent().metrics, missing: [] });
-    mocked.getServerSupabase.mockReturnValue({ from: (table: string) => table === "v_stores"
+    mocked.getServerSupabase.mockReturnValue({ from: (table: string) => table === "v_foodcost_stores"
       ? { select: () => ({ order: async () => ({ data: [{ id: 1, name: "А" }, { id: 2, name: "Б" }], error: null }) }) }
       : { select: () => ({ in: () => ({ limit: async () => ({ data: [{ id: 121 }, { id: 122 }], error: null }) }) }) } });
 
