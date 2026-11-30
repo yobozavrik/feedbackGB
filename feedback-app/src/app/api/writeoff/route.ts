@@ -88,8 +88,18 @@ export async function POST(req: Request) {
   const token = getPosterToken();
   if (!token) return NextResponse.json({ error: "poster_not_configured" }, { status: 503 });
 
-  // Access + source
-  const isAdmin = session.role === "admin" || session.role === "super_admin";
+  // Access + source. Re-check role and is_active from the DB — the signed
+  // session can be up to 14 days stale (demoted/deactivated users must lose
+  // the admin path), matching the seller gate which reloads via getSellerStores.
+  const { data: actor, error: actorError } = await supabase
+    .from("users")
+    .select("role, is_active")
+    .eq("id", session.uid)
+    .maybeSingle();
+  if (actorError || !actor || !actor.is_active) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+  const isAdmin = actor.role === "admin" || actor.role === "super_admin";
   let source: "home_store" | "replacement_permission" | "admin";
   if (isAdmin) {
     source = "admin";

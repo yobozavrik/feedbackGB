@@ -19,7 +19,17 @@ export async function GET() {
   const supabase = getServerSupabase();
   if (!supabase) return NextResponse.json({ error: "db_error" }, { status: 503 });
 
-  if (session.role === "admin" || session.role === "super_admin") {
+  // Re-check role/is_active from the DB — the signed session can be stale.
+  const { data: actor, error: actorError } = await supabase
+    .from("users")
+    .select("role, is_active")
+    .eq("id", session.uid)
+    .maybeSingle();
+  if (actorError || !actor || !actor.is_active) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+
+  if (actor.role === "admin" || actor.role === "super_admin") {
     const { data, error } = await supabase.from("v_stores").select("id, name");
     if (error) return NextResponse.json({ error: "db_error" }, { status: 500 });
     const stores = (data ?? [])
