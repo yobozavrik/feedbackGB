@@ -5,25 +5,22 @@ import { getServerSupabase } from "@/lib/supabase";
 import { getPosterToken } from "@/lib/poster";
 import { buildStoreStockSnapshot, getSellerStores } from "@/lib/stock";
 import { buildStockPdf } from "@/lib/stockPdf";
+import { DEJAVU_REGULAR_B64, DEJAVU_BOLD_B64 } from "@/lib/fonts/dejavu";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-// Fonts live in /public/fonts and are fetched once per warm instance.
+// Fonts are embedded as base64 (DejaVu subset, Cyrillic) so PDF generation
+// needs no network, filesystem or output-file tracing on serverless.
 let fontCache: { regular: Uint8Array; bold: Uint8Array } | null = null;
-
-async function loadFonts(origin: string): Promise<{ regular: Uint8Array; bold: Uint8Array }> {
-  if (fontCache) return fontCache;
-  const [reg, bold] = await Promise.all([
-    fetch(`${origin}/fonts/DejaVuSans.ttf`, { cache: "force-cache" }),
-    fetch(`${origin}/fonts/DejaVuSans-Bold.ttf`, { cache: "force-cache" }),
-  ]);
-  if (!reg.ok || !bold.ok) throw new Error("font_fetch_failed");
-  fontCache = {
-    regular: new Uint8Array(await reg.arrayBuffer()),
-    bold: new Uint8Array(await bold.arrayBuffer()),
-  };
+function getFonts(): { regular: Uint8Array; bold: Uint8Array } {
+  if (!fontCache) {
+    fontCache = {
+      regular: new Uint8Array(Buffer.from(DEJAVU_REGULAR_B64, "base64")),
+      bold: new Uint8Array(Buffer.from(DEJAVU_BOLD_B64, "base64")),
+    };
+  }
   return fontCache;
 }
 
@@ -66,13 +63,9 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "poster_unavailable" }, { status: 502 });
   }
 
-  const proto = req.headers.get("x-forwarded-proto") ?? "https";
-  const host = req.headers.get("host");
-  const origin = host ? `${proto}://${host}` : new URL(req.url).origin;
-
   let pdf: Uint8Array;
   try {
-    const fonts = await loadFonts(origin);
+    const fonts = getFonts();
     pdf = await buildStockPdf(snapshot, { storeName }, fonts.regular, fonts.bold);
   } catch {
     return NextResponse.json({ error: "pdf_failed" }, { status: 500 });
