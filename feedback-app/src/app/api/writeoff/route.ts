@@ -182,9 +182,12 @@ export async function POST(req: Request) {
     "moving[to_storage_id]": String(BREAD_WRITEOFF_STORAGE_ID),
     "moving[comment]": comment || "Списання хлібу (апка)",
   };
+  // Verified against real Poster movings to storage 54 (storage.getMove): every
+  // line uses type 2 (товар) with id = product_id, num in pieces — NOT the raw
+  // ingredient_id/type 1. Bread/pies in cats 36/38 are menu type 2 products.
   lines.forEach((l, i) => {
-    postBody[`ingredient[${i}][id]`] = String(l.ingredient_id);
-    postBody[`ingredient[${i}][type]`] = "1"; // ingredient
+    postBody[`ingredient[${i}][id]`] = String(l.product_id);
+    postBody[`ingredient[${i}][type]`] = "2"; // товар (product)
     postBody[`ingredient[${i}][num]`] = String(l.num);
   });
 
