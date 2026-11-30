@@ -17,7 +17,7 @@
 |---|---|---|---|
 | **Хаб «Продукція магазину»** | подменю: Повідомити + 3 раздела | ✅ реализовано | `products-menu/page.tsx` |
 | **📦 Залишки** | остатки продуктов по своему магазину, по категориям, шт/кг + **PDF**; on-demand (без крона) | ✅ реализовано | `stock.*`, `/api/stock/*` |
-| **🗑️ Списання хлібу** | выбор позиций кат. 36/38 → переміщення на склад «Списання хліб» | 🟡 план + stub-экран | `SELLER_BREAD_WRITEOFF_PLAN`, `products-menu/writeoff` |
+| **🗑️ Списання хлібу** | выбор кат. 36/38, кол-во → `createMoving` магазин → «Списання ХЛІБА» (54) | ✅ реализовано (нужна миграция 061) | `writeoff.*`, `/api/writeoff/*`, `products-menu/writeoff` |
 | **🧾 Постачання** | фото накладной + позиции из **ингредиентов** → ревью админа → `createSupply` | 🟡 спецификация + stub-экран | `SUPPLY_SELLER_FLOW_SPEC`, `products-menu/supply` |
 | Самохост шрифтов | убрана зависимость сборки от Google Fonts | ✅ реализовано | `@fontsource-variable`, `layout.tsx` |
 
@@ -205,7 +205,7 @@ erDiagram
 - [ ] env `feedback-app` (Vercel): `POSTER_TOKEN` (есть), `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`.
 - [x] ~~Миграция 060 / крон 15:00~~ — убраны (остатки on-demand).
 - [ ] Проверить маппинг склад↔магазин (`feedback-admin/scripts/verify-poster-store-storage-map.mjs`).
-- [ ] Для «Списання»: подтвердить склад «Списання хліб» (`storage.getStorages`). *(блокер записи)*
+- [x] Склад «Списання ХЛІБА» подтверждён: **storage_id 54**. Для «Списання» применить миграцию `061_bread_writeoffs.sql` + боевой тест одного списания на staging.
 - [ ] Для «Постачання»: подтвердить формат денег в `createSupply` на staging. *(блокер записи)*
 
 ---

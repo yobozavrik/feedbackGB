@@ -43,6 +43,46 @@ export async function posterRequest<T>(
   return body.response as T;
 }
 
+/**
+ * Server-only Poster POST request (write methods like storage.createMoving).
+ * Token stays in the URL query; params go in the form-urlencoded body, so they
+ * never leak via the URL. Supports Poster's nested keys, e.g. `ingredient[0][id]`.
+ */
+export async function posterPost<T>(
+  method: string,
+  token: string,
+  body: Record<string, string>,
+): Promise<T> {
+  const url = new URL(method, POSTER_API);
+  url.searchParams.set("token", token);
+  const form = new URLSearchParams(body);
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form.toString(),
+      cache: "no-store",
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch {
+    throw new PosterApiError("poster_unavailable");
+  }
+  if (!response.ok) throw new PosterApiError("poster_unavailable");
+
+  let parsed: { response?: T; error?: unknown };
+  try {
+    parsed = await response.json();
+  } catch {
+    throw new PosterApiError("poster_invalid_response");
+  }
+  if (!parsed || typeof parsed !== "object" || parsed.error || !("response" in parsed)) {
+    throw new PosterApiError("poster_invalid_response");
+  }
+  return parsed.response as T;
+}
+
 /** Returns the configured Poster token or null (route should answer 503). */
 export function getPosterToken(): string | null {
   const token = process.env.POSTER_TOKEN?.trim();
