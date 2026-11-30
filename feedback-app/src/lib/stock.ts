@@ -43,6 +43,14 @@ type PLeftover = { ingredient_id: string | number; storage_ingredient_left: stri
 const NO_CATEGORY = "__none";
 
 /**
+ * Menu categories never shown in stock (business decision). Hidden categories
+ * (category_hidden=1) are excluded automatically in addition to these.
+ */
+export const EXCLUDED_CATEGORY_IDS = new Set<string>([
+  "33", // Верховода
+]);
+
+/**
  * Resolves the single storage backing a store (spot). Returns null when the
  * mapping is missing or ambiguous (more than one storage), per
  * POSTER_STORE_STORAGE_REFERENCE rules.
@@ -62,15 +70,26 @@ export interface PosterCatalog {
   categories: PCategory[];
 }
 
-export async function loadPosterCatalog(token: string): Promise<PosterCatalog> {
+// The menu catalog (menu.getProducts is ~3 MB) changes rarely, so cache it
+// briefly in-process. This avoids re-fetching it from Poster on every
+// on-demand snapshot open. Leftovers are never cached (always fresh).
+const CATALOG_TTL_MS = 10 * 60 * 1000;
+let catalogCache: { at: number; data: PosterCatalog } | null = null;
+
+export async function loadPosterCatalog(token: string, useCache = true): Promise<PosterCatalog> {
+  if (useCache && catalogCache && Date.now() - catalogCache.at < CATALOG_TTL_MS) {
+    return catalogCache.data;
+  }
   const [products, categories] = await Promise.all([
     posterRequest<PProduct[]>("menu.getProducts", {}, token),
     posterRequest<PCategory[]>("menu.getCategories", {}, token),
   ]);
-  return {
+  const data: PosterCatalog = {
     products: Array.isArray(products) ? products : [],
     categories: Array.isArray(categories) ? categories : [],
   };
+  catalogCache = { at: Date.now(), data };
+  return data;
 }
 
 /**
@@ -119,11 +138,20 @@ export async function buildStoreStockSnapshot(
   const catName = new Map<string, string>();
   for (const c of categories) catName.set(String(c.category_id), c.category_name);
 
+  // Excluded = business exclusions (e.g. Верховода) plus hidden categories.
+  const excluded = new Set(EXCLUDED_CATEGORY_IDS);
+  for (const c of categories) {
+    if (String(c.category_hidden) === "1") excluded.add(String(c.category_id));
+  }
+
   const byCat = new Map<string, StockCategory>();
   let total = 0;
   let inStock = 0;
 
   for (const p of products) {
+    const cid = p.menu_category_id != null ? String(p.menu_category_id) : NO_CATEGORY;
+    if (excluded.has(cid)) continue;
+
     // Only products with a storage link can carry a leftover. This also keeps
     // raw ingredients out: they are not in the product menu at all.
     const ing = p.ingredient_id != null ? String(p.ingredient_id) : null;
@@ -134,7 +162,6 @@ export async function buildStoreStockSnapshot(
     const quantity = Number.isFinite(rawQty) ? rawQty : 0;
     const unit = l ? formatProductUnitUk(l.ingredient_unit) : null;
 
-    const cid = p.menu_category_id != null ? String(p.menu_category_id) : NO_CATEGORY;
     let cat = byCat.get(cid);
     if (!cat) {
       cat = { category_id: cid, category_name: catName.get(cid) ?? "Без категорії", items: [] };

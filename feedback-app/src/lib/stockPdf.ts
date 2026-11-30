@@ -6,17 +6,21 @@ const PAGE_W = 595.28; // A4 portrait
 const PAGE_H = 841.89;
 const MARGIN = 40;
 const RIGHT = PAGE_W - MARGIN;
-const LINE = 18;
+const CONTENT_W = PAGE_W - MARGIN * 2;
 
+const BAND_H = 76;
+const CAT_H = 24;
+const ROW_H = 17;
+
+// Palette (brand lavender).
+const BRAND = rgb(0.541, 0.361, 0.965);
+const BRAND_SOFT = rgb(0.953, 0.933, 0.992);
+const WHITE = rgb(1, 1, 1);
 const INK = rgb(0.11, 0.14, 0.24);
 const MUTED = rgb(0.45, 0.46, 0.52);
+const ZEBRA = rgb(0.968, 0.972, 0.984);
 const RULE = rgb(0.86, 0.88, 0.93);
 
-/**
- * Keeps only glyphs DejaVu can encode (latin, latin-ext, cyrillic, common
- * punctuation/currency). Emoji and other symbols are dropped so pdf-lib never
- * throws on an unencodable character.
- */
 function sanitize(text: string): string {
   return (text ?? "")
     .replace(
@@ -47,15 +51,19 @@ function fmtKyiv(iso: string): string {
   }
 }
 
+/** Truncates a label to fit a max pixel width, adding an ellipsis. */
+function fit(text: string, font: PDFFont, size: number, maxW: number): string {
+  let s = sanitize(text);
+  if (font.widthOfTextAtSize(s, size) <= maxW) return s;
+  while (s.length > 1 && font.widthOfTextAtSize(s + "…", size) > maxW) s = s.slice(0, -1);
+  return s + "…";
+}
+
 export interface StockPdfMeta {
   storeName: string;
   authorName?: string | null;
 }
 
-/**
- * Renders a store stock snapshot to a PDF (A4), grouped by category, in шт/кг.
- * Fonts are passed in (DejaVu, Cyrillic-capable) so this stays environment-free.
- */
 export async function buildStockPdf(
   snapshot: StoreStockSnapshot,
   meta: StockPdfMeta,
@@ -67,87 +75,124 @@ export async function buildStockPdf(
   const font = await doc.embedFont(fontRegular, { subset: true });
   const bold = await doc.embedFont(fontBold, { subset: true });
 
+  const storeName = sanitize(meta.storeName);
+  const sub = `Зріз: ${fmtKyiv(snapshot.taken_at)} (Київ) · джерело Poster`;
+
   let page = doc.addPage([PAGE_W, PAGE_H]);
-  let y = PAGE_H - MARGIN;
+  let y = 0;
 
-  const ensureSpace = (needed: number) => {
-    if (y - needed < MARGIN + 24) {
-      drawFooter(page, font, doc.getPageCount());
-      page = doc.addPage([PAGE_W, PAGE_H]);
-      y = PAGE_H - MARGIN;
-    }
+  const drawBand = (continuation: boolean) => {
+    page.drawRectangle({ x: 0, y: PAGE_H - BAND_H, width: PAGE_W, height: BAND_H, color: BRAND });
+    page.drawText(fit(`Залишки — ${storeName}${continuation ? " (продовження)" : ""}`, bold, 18, CONTENT_W), {
+      x: MARGIN,
+      y: PAGE_H - 34,
+      size: 18,
+      font: bold,
+      color: WHITE,
+    });
+    page.drawText(sanitize(sub), { x: MARGIN, y: PAGE_H - 54, size: 10, font, color: rgb(0.93, 0.9, 1) });
+    const right = `${snapshot.total_in_stock} у наявності / ${snapshot.total_items}`;
+    page.drawText(sanitize(right), {
+      x: RIGHT - font.widthOfTextAtSize(sanitize(right), 10),
+      y: PAGE_H - 54,
+      size: 10,
+      font,
+      color: rgb(0.93, 0.9, 1),
+    });
+    y = PAGE_H - BAND_H - 20;
   };
 
-  const text = (
-    t: string,
-    x: number,
-    size: number,
-    f: PDFFont,
-    color = INK,
-    align: "left" | "right" = "left",
-  ) => {
-    const s = sanitize(t);
-    const drawX = align === "right" ? x - f.widthOfTextAtSize(s, size) : x;
-    page.drawText(s, { x: drawX, y, size, font: f, color });
+  const footer = () => {
+    page.drawLine({ start: { x: MARGIN, y: 34 }, end: { x: RIGHT, y: 34 }, thickness: 0.6, color: RULE });
+    page.drawText(sanitize("Галя Балувана"), { x: MARGIN, y: 22, size: 8.5, font, color: MUTED });
+    const pn = `стор. ${doc.getPageCount()}`;
+    page.drawText(pn, { x: RIGHT - font.widthOfTextAtSize(pn, 8.5), y: 22, size: 8.5, font, color: MUTED });
   };
 
-  // Header
-  text(`Залишки — ${meta.storeName}`, MARGIN, 16, bold);
-  y -= LINE;
-  const sub = `Зріз: ${fmtKyiv(snapshot.taken_at)} (Київ) · Poster · ${snapshot.total_in_stock} у наявності з ${snapshot.total_items}`;
-  text(sub, MARGIN, 10, font, MUTED);
-  y -= 10;
+  const newPage = (continuation: boolean) => {
+    footer();
+    page = doc.addPage([PAGE_W, PAGE_H]);
+    drawBand(continuation);
+  };
+
+  drawBand(false);
+
   if (meta.authorName) {
-    y -= 12;
-    text(`Сформувала: ${meta.authorName}`, MARGIN, 10, font, MUTED);
+    page.drawText(fit(`Сформувала: ${meta.authorName}`, font, 10, CONTENT_W), {
+      x: MARGIN,
+      y,
+      size: 10,
+      font,
+      color: MUTED,
+    });
+    y -= 18;
   }
-  y -= 10;
-  page.drawLine({ start: { x: MARGIN, y }, end: { x: RIGHT, y }, thickness: 1, color: RULE });
-  y -= LINE;
 
   if (snapshot.status === "storage_unmapped") {
-    text("Для цього магазину не підтверджено склад у Poster.", MARGIN, 12, font);
+    page.drawText(sanitize("Для цього магазину не підтверджено склад у Poster."), {
+      x: MARGIN,
+      y,
+      size: 12,
+      font,
+      color: INK,
+    });
+    footer();
     return doc.save();
   }
 
   for (const cat of snapshot.categories) {
-    ensureSpace(LINE * 2);
-    text(cat.category_name.toUpperCase(), MARGIN, 11, bold, rgb(0.33, 0.28, 0.5));
-    y -= 6;
-    page.drawLine({ start: { x: MARGIN, y }, end: { x: RIGHT, y }, thickness: 0.6, color: RULE });
-    y -= 14;
+    if (y - (CAT_H + ROW_H) < 48) newPage(true);
 
-    for (const item of cat.items) {
-      ensureSpace(LINE);
+    // Category bar
+    page.drawRectangle({ x: MARGIN, y: y - CAT_H + 6, width: CONTENT_W, height: CAT_H, color: BRAND_SOFT });
+    page.drawText(fit(cat.category_name, bold, 11, CONTENT_W - 120), {
+      x: MARGIN + 10,
+      y: y - CAT_H + 13,
+      size: 11,
+      font: bold,
+      color: rgb(0.33, 0.24, 0.55),
+    });
+    const inCat = cat.items.filter((i) => i.quantity > 0).length;
+    const badge = `${inCat} / ${cat.items.length}`;
+    page.drawText(badge, {
+      x: RIGHT - 10 - font.widthOfTextAtSize(badge, 9),
+      y: y - CAT_H + 13,
+      size: 9,
+      font,
+      color: MUTED,
+    });
+    y -= CAT_H + 4;
+
+    cat.items.forEach((item, idx) => {
+      if (y - ROW_H < 44) newPage(true);
+      if (idx % 2 === 1) {
+        page.drawRectangle({ x: MARGIN, y: y - 5, width: CONTENT_W, height: ROW_H, color: ZEBRA });
+      }
       const inStock = item.quantity > 0;
-      text(item.name, MARGIN, 11, font, inStock ? INK : MUTED);
-      text(
-        `${fmtQty(item.quantity)} ${item.unit ?? ""}`.trim(),
-        RIGHT,
-        11,
-        bold,
-        inStock ? INK : MUTED,
-        "right",
-      );
-      y -= LINE - 3;
-    }
+      page.drawText(fit(item.name, font, 10.5, CONTENT_W - 110), {
+        x: MARGIN + 10,
+        y,
+        size: 10.5,
+        font,
+        color: inStock ? INK : MUTED,
+      });
+      const qty = `${fmtQty(item.quantity)} ${item.unit ?? ""}`.trim();
+      page.drawText(sanitize(qty), {
+        x: RIGHT - 10 - bold.widthOfTextAtSize(sanitize(qty), 10.5),
+        y,
+        size: 10.5,
+        font: bold,
+        color: inStock ? INK : MUTED,
+      });
+      y -= ROW_H;
+    });
     y -= 10;
   }
 
   if (snapshot.categories.length === 0) {
-    text("Немає товарів для відображення.", MARGIN, 12, font, MUTED);
+    page.drawText(sanitize("Немає товарів для відображення."), { x: MARGIN, y, size: 12, font, color: MUTED });
   }
 
-  drawFooter(page, font, doc.getPageCount());
+  footer();
   return doc.save();
-}
-
-function drawFooter(page: PDFPage, font: PDFFont, pageNo: number) {
-  page.drawText(sanitize(`стор. ${pageNo} · Галя Балувана`), {
-    x: MARGIN,
-    y: MARGIN - 12,
-    size: 9,
-    font,
-    color: MUTED,
-  });
 }
