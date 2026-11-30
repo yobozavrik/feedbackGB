@@ -114,8 +114,9 @@ erDiagram
   }
 ```
 
-**Реализовано (миграция `060_stock_snapshots.sql`):** `stock_snapshots`, `stock_snapshot_lines` + RPC `replace_stock_snapshot` + RLS (service_role).
-**Запланировано:** `supplies`/`supply_lines`/`supply_uploads`/`supply_photos`/`supply_poster_jobs`/`supply_events`, `bread_writeoffs`/`bread_writeoff_lines`/`bread_writeoff_jobs`/`bread_writeoff_events`, `suppliers_cache`, `v_ingredients` (миграции 061/062, см. планы).
+**Реализовано (миграция `061_bread_writeoffs.sql`):** одна таблица `bread_writeoffs` (идемпотентность + аудит списаний, `lines jsonb`, RLS `service_role`).
+**«Залишки»:** БД не нужна — остатки on-demand из Poster (таблица `stock_snapshots`/миграция 060 **удалены** вместе с кроном 15:00).
+**Запланировано («Постачання»):** `supplies`/`supply_lines`/`supply_uploads`/`supply_photos`/`supply_poster_jobs`/`supply_events`, `suppliers_cache`, `v_ingredients` — номер миграции будет назначен при реализации (061 уже занят списанием). Расширение списания (`bread_writeoff_lines/_jobs/_events` + RPC) — опция, см. `SELLER_BREAD_WRITEOFF_PLAN` §5.2.
 
 ---
 
@@ -130,11 +131,11 @@ erDiagram
 | `menu.getIngredients` | каталог **ингредиентов** | Постачання (план) | ✅ (поля) |
 | `storage.getSuppliers` | поставщики | Постачання (план) | — |
 | `storage.createSupply` | записать поставку (type 1) | Постачання (план) | — |
-| `storage.createMoving` | переміщення (списання) | Списання (план) | — |
-| `storage.getStorages` | резолв склада «Списання хліб» | Списання (план) | — |
-| `storage.getSupplies`/`getMoves` | анти-дубль/readback | Постачання/Списання (план) | — |
+| `storage.createMoving` | переміщення (списання), строка `product_id`/`type:2` | Списання (реализовано) | ✅ (getMove/getMoves, склад 54) |
+| `storage.getStorages` | резолв склада «Списання ХЛІБА» (54) | Списання | ✅ |
+| `storage.getSupplies`/`getMoves`/`getMove` | анти-дубль/readback | Постачання (план)/Списання | ✅ (Списання) |
 
-Токен — `POSTER_TOKEN` (server-only, только через `process.env`, в репозитории отсутствует). Запись в Poster (createSupply/createMoving) — **только после ревью админом**.
+Токен — `POSTER_TOKEN` (server-only, только через `process.env`, в репозитории отсутствует). Запись в Poster: **«Списання» (createMoving) в v1 пишется напрямую**, по подтверждению продавчиней, без ревью (идемпотентно по `client_submission_id`). **«Постачання» (createSupply)** — план, с ревью админом. Админ-ревʼю для списания — опция на потом (см. `SELLER_BREAD_WRITEOFF_PLAN` §5.2).
 
 ---
 
@@ -241,4 +242,4 @@ erDiagram
 | `8cce780` | план «Списання хлібу» |
 | `a973f9c` | планы и макеты Модулей A/B |
 
-*Статусы ✅/🟡 отражают состояние на 2026-11-30. Реальные вызовы Poster на запись (createSupply/createMoving) и соответствующие миграции 061/062 подключаются после подтверждения блокеров §11.*
+*Статусы ✅/🟡 отражают состояние на 2026-11-30. «Списання» (createMoving) реализовано, миграция — `061_bread_writeoffs.sql` (применить на staging + боевой тест, §11). «Постачання» (createSupply) — план; его миграция появится отдельным номером при реализации.*

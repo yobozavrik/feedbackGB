@@ -43,7 +43,7 @@
 |---|---|
 | Клиент Poster (`posterRequest`) | общий модуль из `posterApi.ts` (Фаза 0 основного плана) |
 | Карта `spot_id → storage_id` (склад магазина = источник) | `access.getSpots` + справочник (как в Модуле A, `POSTER_STORE_STORAGE_REFERENCE`) |
-| Связка `product → ingredient_id` | `menu.getProducts` (как в Модуле A — остаток/движение техкарт идёт по `ingredient_id`) |
+| `product_id` позиции (строка переміщення) | `menu.getProducts` — строки `createMoving` идут по `product_id` c `type:2` (проверено на реальных moves, см. §11) |
 | Каталог позиций для выбора | `v_products` / `menu.getProducts`, фильтр по `menu_category_id ∈ {36, 38}` |
 | Права продавчини на магазин | `users.store_id` + `seller_store_permissions` (как везде) |
 | Воркфлоу «отправка → (ревʼю) → запись в Poster через job-очередь» | калька `utility-readings` / Модуля B: идемпотентность, ревизии, `*_jobs`, анти-дубль |
@@ -63,16 +63,16 @@
 | `moving[from_storage_id]` | **склад магазина** продавчини (`spot → storage`) |
 | `moving[to_storage_id]` | **склад «Списання хліб»** (резолв по имени, см. §3.3) |
 | `moving[comment]` | `Списання хлібу · <Магазин> · <продавчиня> · акт <id>` |
-| `ingredient[]` | по строке на позицию: `{ id, type, num }` |
+| `ingredient[]` | по строке на позицию: `{ id, type, num }` — где `id = product_id`, `type = 2` (товар) |
 Ответ: `{ "response": <moving_id> }`.
 
 ### 3.2 Маппинг строки акта → объект `ingredient`
-Хлеб/пиріжки — техкарты (type 3), но **физический остаток лежит на виртуальном ингредиенте** с `ingredient_id`. Движение склада идёт по ингредиенту:
-- `id` = `menu.getProducts[product].ingredient_id` выбранного продукта;
-- `type` = `1` (ингредиент);
-- `num` = количество, введённое продавчиней (в единице этого ингредиента — для хлеба обычно `шт`).
+**Проверено на реальных перемещениях (`storage.getMove`, см. §11):** строки переміщення на склад 54 — это **товары**, а не сырьё. Поэтому:
+- `id` = `product_id` выбранной позиции (`menu.getProducts[].product_id`);
+- `type` = `2` (товар);
+- `num` = количество, введённое продавчиней, в `шт`.
 
-> Это та же «ловушка техкарт», что и в Модуле A и подтверждена скриптами анализа переміщень хлеба в KB (фильтр по `from_storage == 42` оперирует ингредиентами). Продукты без `ingredient_id` в список выбора не попадают (нечего двигать по складу).
+> ⚠ Ранее здесь ошибочно стояло `type:1` / `ingredient_id` (по аналогии с остатками Модуля A, где движение техкарт в залишках читается по `ingredient_id`). Для **записи переміщення** это неверно: позиции категорий 36/38 — все `menu type 2` (товар), и Poster пишет строку акта по `product_id`/`type:2`. Код (`/api/writeoff`) использует именно это. `ingredient_id` в каталоге остаётся только для подсказки текущего остатка, в строку акта не идёт.
 
 ### 3.3 Склад назначения «Списання хліб»
 В KB зафиксирован склад пекарни `storage_id = 42` («Склад Крафтова пекарня») — это **источник завоза**, не назначение списания. Отдельный склад **«Списання хліб»** нужно:
@@ -120,51 +120,39 @@ sequenceDiagram
   Note over W,P: uncertain -> getMoves перед ретраєм (анти-дубль)
 ```
 
-Поток по умолчанию (по описанию задачи): продавчиня **подтверждает → акт сразу ставится в очередь и пишется в Poster**. Админ-ревʼю — опциональный шлюз (конфиг-флаг), по аналогии с Модулем B; рекомендую включить его хотя бы на старте (контроль объёмов списания). Решение — §8.
+> Диаграмма выше показывает **расширенный** дизайн (очередь `*_jobs`, воркер, опц. админ-ревʼю — см. §5.2). **В v1 (как есть) потока проще:** продавчиня подтверждает → `POST /api/writeoff` **синхронно** вызывает `storage.createMoving` и сразу пишет результат в `bread_writeoffs` (без очереди, воркера и ревью). Админ-ревʼю — опция на потом.
 
 ---
 
-## 5. Схема БД (миграция `062_bread_writeoffs.sql`, калька utility/supply)
+## 5. Схема БД
+
+### 5.1 Как есть (v1, миграция `061_bread_writeoffs.sql`)
+Реализована **одна таблица** — для идемпотентности и аудита. Очереди и отдельной таблицы строк нет: строки хранятся в `lines jsonb`, запись в Poster идёт синхронно в `POST /api/writeoff`.
 
 ```
-feedbackgb.bread_writeoffs                 -- шапка акта
-  id uuid pk
-  store_id int -> categories.spots(spot_id)
+feedbackgb.bread_writeoffs
+  id uuid pk default gen_random_uuid()
+  store_id int not null -> categories.spots(spot_id)
   from_storage_id int                      -- склад магазина (источник)
-  to_storage_id int                        -- склад «Списання хліб» (назначение)
-  writeoff_date date
-  submitted_by uuid -> users(id)
-  source text ('home_store','replacement_permission','admin')
-  client_submission_id uuid unique         -- идемпотентность
-  revision int, supersedes_id uuid, superseded_at timestamptz
-  review_status text ('submitted','needs_correction','verified')  -- если ревью включено
-  reviewed_by uuid, reviewed_at timestamptz, review_note text
-  poster_status text ('none','queued','posted','failed')
+  to_storage_id int not null               -- «Списання ХЛІБА» = 54 (назначение)
+  created_by uuid not null -> feedbackgb.users(id)
+  source text not null ('home_store','replacement_permission','admin')
+  client_submission_id uuid not null unique  -- идемпотентность
+  status text not null default 'posting' ('posting','posted','failed')
   poster_moving_id bigint                   -- id переміщення в Poster
-  comment text, submitted_at timestamptz
-
-feedbackgb.bread_writeoff_lines
-  id uuid pk, writeoff_id uuid -> bread_writeoffs(id) on delete cascade
-  product_id int
-  ingredient_id int                         -- то, что реально двигаем (type=1)
-  item_name text
-  category_id text check (category_id in ('36','38'))   -- жёсткая валидация охвата
-  unit text
-  num numeric check (num > 0)
-
-feedbackgb.bread_writeoff_jobs             -- очередь записи в Poster (как utility_delivery_jobs)
-  id, writeoff_id unique, state ('pending','sending','posted','retryable_failed','permanent_failed','uncertain')
-  attempts, next_attempt_at, locked_until, poster_moving_id, last_error_code, posted_at
-
-feedbackgb.bread_writeoff_events           -- аудит (submitted/verified/needs_correction/posted/failed)
+  lines jsonb not null                      -- [{product_id, ingredient_id, name, unit, num}]
+  comment text, last_error text
+  created_at timestamptz default now(), posted_at timestamptz
+indexes: (store_id, created_at desc), (created_by, created_at desc)
+RLS enabled; гранты только service_role (как во всех feedbackgb-таблицах).
 ```
 
-RPC (по образцу utility):
-- `submit_bread_writeoff(...)` — валидация прав на магазин, идемпотентность по `client_submission_id`, ревизии; **серверная проверка, что все строки принадлежат категориям 36/38 и имеют `ingredient_id`**; (если ревью выключено — сразу enqueue job).
-- `review_bread_writeoff(...)` — только admin/super_admin; `verified` → enqueue `bread_writeoff_jobs`.
-- `claim_bread_writeoff_job(...)` — клейм задачи воркером.
+Жизненный цикл записи: insert `status='posting'` (claim по unique `client_submission_id`) → `storage.createMoving` → update `status='posted'` + `poster_moving_id` (или `'failed'` + `last_error`). Дубль по `client_submission_id` возвращает ранее записанный `moving_id` без второго вызова Poster.
 
-RLS + гранты только `service_role` (как во всех feedbackgb-таблицах воркфлоу). Фото-bucket **не нужен**.
+### 5.2 Расширение (опционально, не реализовано)
+Если позже понадобятся **админ-ревʼю** и/или **устойчивая очередь** записи (ретраи, разбор `uncertain`), добавляется калька utility/supply: отдельная таблица строк `bread_writeoff_lines`, очередь `bread_writeoff_jobs` (`pending/sending/posted/retryable_failed/permanent_failed/uncertain`), аудит `bread_writeoff_events`, RPC `submit_/review_/claim_…`. В v1 это сознательно не включено — запись синхронна и напрямую.
+
+Фото-bucket не нужен ни в одном варианте.
 
 ---
 
@@ -228,14 +216,14 @@ RLS + гранты только `service_role` (как во всех feedbackgb-
 **Предусловие (из основного плана):** Фаза 0 — общий клиент Poster + `POSTER_TOKEN` в `feedback-app`. Если Модуль A/B ещё не начаты, Фаза 0 общая.
 
 1. **Резолв склада назначения.** Запустить `storage.getStorages`, найти «Списання хліб», зафиксировать `storage_id` в справочной таблице/‎env + readback-проверка имени. (Блокер, если склада нет — создать в Poster / подтвердить имя.)
-2. **Миграция `062_bread_writeoffs.sql`** (+ `_readback`): таблицы, RPC, RLS, жёсткая валидация категорий 36/38 и наличия `ingredient_id`.
-3. **Каталог:** `GET /api/writeoff/catalog` — выборка `v_products`/`menu.getProducts` по `menu_category_id ∈ {36,38}` + `ingredient_id`, unit; опц. текущий остаток.
-4. **Отправка акта:** `POST /api/writeoff` → `submit_bread_writeoff` (права, идемпотентность, ревизии, валидация строк).
-5. **Очередь → Poster:** `bread_writeoff_jobs` + воркер `createMoving(from=склад магазина, to=Списання хліб, ingredient[type=1])` + сохранение `poster_moving_id` + анти-дубль через `getMoves`.
+2. **Миграция `061_bread_writeoffs.sql`**: таблица `bread_writeoffs` (идемпотентность + аудит, `lines jsonb`), RLS/гранты `service_role`. (Расширение §5.2 — только если понадобятся очередь/ревью.)
+3. **Каталог:** `GET /api/writeoff/catalog` — выборка `v_products`/`menu.getProducts` по `menu_category_id ∈ {36,38}` + `product_id`, `ingredient_id` (для подсказки остатка), unit.
+4. **Отправка акта:** `POST /api/writeoff` (права на магазин — роль/`is_active` из БД, идемпотентность по `client_submission_id`, валидация строк по живому каталогу 36/38).
+5. **Запись в Poster (синхронно в v1):** `createMoving(from=склад магазина, to=«Списання ХЛІБА» 54, ingredient[id=product_id, type=2, num])` → сохранение `poster_moving_id`. Дубль по `client_submission_id` не вызывает Poster повторно. (Очередь/воркер + `getMoves`-сверка на `uncertain` — расширение §5.2.)
 6. **UI-раздел «Списання хлібу»** (выбор магазина → список 36/38 → количества → подтверждение → статус). Переиспользовать офлайн/компрессию/пикер из существующих компонентов.
 7. **(Опц.) Админ-ревʼю:** очередь + `review_bread_writeoff` (если включаем шлюз).
 8. **«Мої акти»** + статусы (submitted/verified/posted/failed) и повтор при ошибке Poster.
-9. **Тесты (Vitest):** фильтр категорий 36/38, маппинг product→ingredient_id, запрет позиций вне 36/38 на сервере, идемпотентность, ревизии, анти-дубль записи переміщення, права на магазин.
+9. **Тесты (Vitest):** фильтр категорий 36/38, маппинг строки `product_id`/`type:2`, запрет позиций вне 36/38 на сервере, идемпотентность по `client_submission_id`, права на магазин.
 10. **Приёмка на staging:** сверка склада назначения и `spot→storage`, тест `createMoving` на 1 магазине с реальным токеном, проверка, что остаток магазина уменьшился и накопился на «Списання хліб».
 11. **Документация** в `docs/` + обновление `MODULES_AND_ROUTES.md`.
 
@@ -244,9 +232,9 @@ RLS + гранты только `service_role` (как во всех feedbackgb-
 ## 9. Риски, альтернативы и вопросы
 
 **Допущения (приняты; при расхождении — поправим):**
-- Списание моделируется как `createMoving` магазин → «Списання хліб» (по постановке задачи), не как `createWriteOff`.
-- Строки двигаются по `ingredient_id` с `type=1`, `num` в шт (единица ингредиента хлеба).
-- Источник = склад магазина продавчини; назначение = единый склад «Списання хліб».
+- Списание моделируется как `createMoving` магазин → «Списання ХЛІБА» (по постановке задачи), не как `createWriteOff`.
+- Строки акта — **товары**: `id=product_id`, `type=2`, `num` в шт (проверено на реальных moves, §11).
+- Источник = склад магазина продавчини; назначение = единый склад «Списання ХЛІБА» (storage 54).
 - По умолчанию: продавчиня подтверждает → запись в Poster (через очередь). Рекомендую опциональный админ-шлюз — финально см. вопрос ниже.
 
 **Альтернатива (не выбрана):** нативное списание `storage.createWriteOff` (с `reason_id`, напр. reason «списання ХЛІБА» = 54 по данным KB) — короче (без второго склада), но теряется отдельный аудит объёма и обособление брака. Можно добавить позже как второй режим.
@@ -268,10 +256,57 @@ RLS + гранты только `service_role` (как во всех feedbackgb-
 
 ## 10. Сводка новых объектов
 
-- **Poster:** `storage.createMoving` (+ `getStorages`, `getMoves`, `getSpots`, `menu.getProducts/Categories`).
-- **БД:** `feedbackgb.bread_writeoffs`, `bread_writeoff_lines`, `bread_writeoff_jobs`, `bread_writeoff_events` + RPC `submit_bread_writeoff`, `review_bread_writeoff`, `claim_bread_writeoff_job`. Конфиг: `BREAD_WRITEOFF_STORAGE_ID` (или справочная таблица).
-- **Маршруты:** `/api/writeoff/{stores,catalog,mine,[id]}`, `POST /api/writeoff`, воркер `writeoff-poster`, (опц.) `/api/admin/writeoff/{queue,[id]/review}`.
+- **Poster:** `storage.createMoving` (+ `getSpots`, `menu.getProducts`/`getCategories`; для расширения — `getStorages`, `getMoves`/`getMove`).
+- **БД (v1):** одна таблица `feedbackgb.bread_writeoffs` (`lines jsonb`, идемпотентность по `client_submission_id`, RLS `service_role`), миграция `061_bread_writeoffs.sql`. Расширение (§5.2): `bread_writeoff_lines/_jobs/_events` + RPC — не реализовано.
+- **Конфиг:** `BREAD_WRITEOFF_STORAGE_ID` (по умолчанию `54`), `BREAD_WRITEOFF_STORAGE_NAME = «Списання ХЛІБА»`.
+- **Маршруты (v1):** `GET /api/writeoff/catalog`, `POST /api/writeoff`. Расширение: `/api/writeoff/{stores,mine,[id]}`, воркер, `/api/admin/writeoff/*`.
 
 ---
 
-*Документ описывает дизайн и план Модуля C. Реализация — в последующих коммитах ветки после подтверждения п.1 §9 (склад назначения).*
+## 11. Источники и доказательства проверки (live, 2026-11-30)
+
+Все проверки — **только чтение** реального аккаунта Poster; токен не печатался (логировалась лишь длина).
+
+| Что проверяли | Метод | Результат |
+|---|---|---|
+| Структура реальной строки переміщення | `storage.getMove` по 4 актам на склад 54 | **все строки `type:2`**, `id=product_id`, `num` в шт |
+| Конкретные акты (сэмпл) | `getMove(178071)` (14 поз.), `189474` (4), `189477` (11), `189481` (7) | 100% строк — `type2`; напр. `{ingredient_id:1870, product_id:832, type:2, num:2}` |
+| Объём существующих списаний | `storage.getMoves(to_storage=54)` | **2009 перемещений** на склад 54 — бизнес уже списывает хлеб именно так |
+| Склад назначения | `storage.getStorages` | «Списання ХЛІБА» = **storage_id 54** (`delete=0`) |
+| Маппинг магазин→склад | `access.getSpots` | **все 25 точек** с ровно одним складом; Клуб `spot 18 → storage 52` (неоднозначных нет) |
+| Справочники категорий | `menu.getCategories` + `menu.getProducts` | 36 = «Крафтовий хліб», 38 = «ПИРІЖЕЧКИ»; **30 продуктов**, все `menu type 2` (товар) |
+| Единица | строки реальных moves | `num` целое, шт |
+
+**Вывод проверки:** записывать строку акта нужно по `product_id`/`type:2` (а не `ingredient_id`/`type:1`). Этот баг в коде был найден и исправлен (`/api/writeoff`, коммит `76cceb23`); документ (§3.1, §3.2, §8, §9, §10) приведён в соответствие.
+
+**Открытый нюанс для боевого теста:** в реальных строках присутствует `packing_id:1`. В документации `createMoving` это поле не числится как входной параметр (ожидаем подстановку по умолчанию); на staging-тесте убедиться, что переміщення создаётся без него, иначе добавить.
+
+---
+
+## 12. Критерии приёмки (acceptance)
+
+**Доступ и права**
+- [ ] Продавчиня видит и может списать **только по своим магазинам** (home `store_id` ∪ активные `seller_store_permissions`); чужой `store_id` → `403`.
+- [ ] Роль/`is_active` берутся **из БД**, не из подписанной сессии (demoted/деактивированный теряет admin-путь немедленно).
+
+**Каталог**
+- [ ] В каталог попадают **только** категории 36 и 38; прочие исключены.
+- [ ] Для каждой позиции возвращаются `product_id`, `name`, `unit` (и `ingredient_id` — только для подсказки остатка).
+
+**Запись переміщення**
+- [ ] `createMoving`: `from = склад магазина` (резолв `spot→storage`), `to = 54`.
+- [ ] Каждая строка: `id = product_id`, `type = 2`, `num` — целое > 0, в шт.
+- [ ] Позиция вне каталога 36/38 → `422 product_not_allowed` (серверная валидация по живому каталогу).
+- [ ] После успеха: `status='posted'`, сохранён `poster_moving_id`.
+
+**Идемпотентность и ошибки**
+- [ ] Повтор с тем же `client_submission_id` **не** создаёт второго переміщення и возвращает прежний `moving_id`.
+- [ ] Ошибка Poster → `status='failed'` + `last_error`, пользователю `502`, повтор возможен.
+
+**Эффект в Poster (staging)**
+- [ ] Остаток магазина по списанным позициям уменьшился ровно на введённое количество.
+- [ ] То же количество появилось на складе «Списання ХЛІБА» (54).
+
+---
+
+*Документ описывает дизайн и реализацию Модуля C. Раздел §11 фиксирует живую проверку механизма; перед проДом — миграция `061` и боевой тест одного списания на staging (§12).*

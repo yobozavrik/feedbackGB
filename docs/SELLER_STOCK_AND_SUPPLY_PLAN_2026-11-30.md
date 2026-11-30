@@ -162,6 +162,8 @@ flowchart TD
 - **Проблемные статусы** (`stock_row_missing`, `poster_unavailable`, `storage_mapping_missing_or_ambiguous`) — отдельным блоком «Не вдалося підтвердити», чтобы PDF был честным.
 
 ### 3.7 Схема БД (новые таблицы, миграция `060_stock_snapshots.sql`)
+
+> ⚠ **Неактуально (2026-11-30):** «Залишки» переведены на **on-demand** — таблица `stock_snapshots` и миграция `060` **удалены** вместе с кроном 15:00. Остатки читаются из Poster по запросу (PDF в любой момент). Раздел оставлен для истории; подробности — `STOCK_TAB_IMPLEMENTATION_2026-11-30.md`.
 ```
 feedbackgb.stock_snapshots
   id uuid pk
@@ -240,7 +242,9 @@ Worker (/api/cron/supply-poster або on-approve)
 
 > `createSupply` требует **id позиции и её `type`**. Поэтому ручной ввод в v1 — это не свободный текст, а выбор позиции из каталога (товар/ингредиент) + число + сумма. Фото накладной остаётся как доказательство/аудит и опора для админ-ревью.
 
-### 4.3 Схема БД (миграция `061_supplies.sql`, калька с utility)
+### 4.3 Схема БД (миграция `supplies`, калька с utility)
+
+> ⚠ **Номер миграции:** `061` уже занят реализованным списанием (`061_bread_writeoffs.sql`), а `060` удалён. Миграции «Постачання» присвоить **свободный следующий номер** при реализации (например `062_supplies.sql`). Ниже — содержимое, не номер.
 ```
 feedbackgb.suppliers_cache        -- зеркало storage.getSuppliers (sync периодически)
   supplier_id int pk, name text, synced_at timestamptz, is_active bool
@@ -427,7 +431,7 @@ sequenceDiagram
 8. Тесты (Vitest): сшивка product↔ingredient, группировка по категориям, права на магазин, PDF-роут (smoke).
 
 **Фаза B — «Постачання»**
-9. Миграция `061_supplies.sql` (+ readback): таблицы, RPC, RLS, bucket.
+9. Миграция поставок (`062_supplies.sql` или следующий свободный номер; `061` занят списанием) + readback: таблицы, RPC, RLS, bucket.
 10. Синхронизация `suppliers_cache` (из `storage.getSuppliers`).
 11. Апка: `uploads`, `POST /api/supply`, `catalog`, `suppliers`, `mine`, `[id]` + UI (фото + позиции + отправка).
 12. Админка: очередь, экран ревью, `review` (verified/needs_correction).
