@@ -175,6 +175,15 @@ export function StockView() {
             Показувати нульові залишки
           </label>
 
+          {selected != null && (
+            <a
+              href={`/api/stock/report?store_id=${selected}`}
+              className="block rounded-card bg-brand-500 py-3 text-center font-display text-[15px] font-bold text-on-brand shadow-soft transition-all active:scale-[0.99]"
+            >
+              ⬇ Завантажити PDF
+            </a>
+          )}
+
           {snapshot.categories.map((cat) => {
             const items = showZero ? cat.items : cat.items.filter((i) => i.quantity > 0);
             if (items.length === 0) return null;
