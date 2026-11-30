@@ -1,24 +1,13 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Manrope } from "next/font/google";
+// Self-hosted fonts (variable, all subsets incl. Cyrillic) — no build/runtime
+// dependency on Google Fonts. See globals.css :root for --font-sans/--font-display.
+import "@fontsource-variable/inter";
+import "@fontsource-variable/manrope";
 import Script from "next/script";
 import { Suspense } from "react";
 import "@/styles/globals.css";
 import { PostHogProvider } from "@/components/PostHogProvider";
 import { ClientErrorReporter } from "@/components/ClientErrorReporter";
-
-const inter = Inter({
-  subsets: ["latin", "cyrillic", "cyrillic-ext"],
-  weight: ["400", "500", "600"],
-  variable: "--font-sans",
-  display: "swap",
-});
-
-const manrope = Manrope({
-  subsets: ["latin", "cyrillic"],
-  weight: ["500", "600", "700"],
-  variable: "--font-display",
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   title: "Галя слухає — фідбек",
@@ -44,7 +33,6 @@ export default function RootLayout({
   return (
     <html
       lang="uk"
-      className={`${inter.variable} ${manrope.variable}`}
       suppressHydrationWarning
     >
       <head>

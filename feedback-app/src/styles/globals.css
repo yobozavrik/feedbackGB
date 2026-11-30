@@ -4,6 +4,9 @@
 
 :root {
   color-scheme: light;
+  /* Self-hosted variable fonts (see app/layout.tsx @fontsource imports). */
+  --font-sans: "Onest Variable";
+  --font-display: "Manrope Variable";
   /* Light theme - professional blue */
   --bg: 249 249 255;
   --elev: 255 255 255;
