@@ -7,6 +7,8 @@
 
 Раздел **«Продукція магазину»** на главной апки продавчинь превращён в хаб с тремя подразделами: **Залишки** (реализовано), **Списання хлібу** (план), **Постачання** (спецификация). Главная не меняется — карточка «Продукція магазину» открывает подменю.
 
+> **Обновление (2026-11-30, позже):** остатки работают **только on-demand** — продавец открывает вкладку и скачивает PDF в любой момент (данные живые). **Крон 15:00 и персистентный снимок убраны** (`stock_snapshots`, `/api/cron/stock-snapshot`, миграция 060 удалены) — ежедневная рассылка не нужна, т.к. продавец получает остатки сам. Исторические снимки по дням при необходимости можно вернуть отдельно.
+
 ---
 
 ## 1. Статус-рапорт
@@ -14,7 +16,7 @@
 | Подраздел | Что делает | Статус | Где |
 |---|---|---|---|
 | **Хаб «Продукція магазину»** | подменю: Повідомити + 3 раздела | ✅ реализовано | `products-menu/page.tsx` |
-| **📦 Залишки** | остатки продуктов по своему магазину, по категориям, шт/кг + **PDF**; срез 15:00 | ✅ реализовано | `stock.*`, `/api/stock/*`, `cron/stock-snapshot` |
+| **📦 Залишки** | остатки продуктов по своему магазину, по категориям, шт/кг + **PDF**; on-demand (без крона) | ✅ реализовано | `stock.*`, `/api/stock/*` |
 | **🗑️ Списання хлібу** | выбор позиций кат. 36/38 → переміщення на склад «Списання хліб» | 🟡 план + stub-экран | `SELLER_BREAD_WRITEOFF_PLAN`, `products-menu/writeoff` |
 | **🧾 Постачання** | фото накладной + позиции из **ингредиентов** → ревью админа → `createSupply` | 🟡 спецификация + stub-экран | `SUPPLY_SELLER_FLOW_SPEC`, `products-menu/supply` |
 | Самохост шрифтов | убрана зависимость сборки от Google Fonts | ✅ реализовано | `@fontsource-variable`, `layout.tsx` |
@@ -144,7 +146,6 @@ erDiagram
 | `GET /api/stock/stores` | магазины продавца (home + активные замены); админ — все |
 | `GET /api/stock/snapshot?store_id` | живой срез остатков (проверка доступа) |
 | `GET /api/stock/report?store_id` | PDF остатков (проверка доступа) |
-| `GET /api/cron/stock-snapshot` | крон 15:00 → `stock_snapshots` |
 
 **feedback-app (план 🟡):** `/api/supply/{stores,ingredients,suppliers,uploads,mine,[id]}`, `POST /api/supply`; `/api/writeoff/{stores,catalog,mine,[id]}`, `POST /api/writeoff`.
 **feedback-admin (план 🟡):** `/api/admin/supply/{queue,[id]/review}`, `/api/admin/writeoff/{queue,[id]/review}`, worker’ы записи в Poster.
@@ -171,7 +172,7 @@ erDiagram
 4. `storage.getStorageLeftovers(storage_id)` → остатки по `ingredient_id`.
 5. Сшивка `product.ingredient_id → leftover`; единица `ingredient_unit` → кг/г/л/мл/шт. Группировка по категориям, шт/кг. Сырьё-ингредиенты исключены по построению.
 6. Вкладка (`StockView`): выбор магазина → категории → «Оновити», тумблер нулевых, кнопка **PDF**.
-7. **Крон 15:00** (Киев): срез по всем магазинам → `stock_snapshots` (официальный дневной снимок; вкладка показывает живой срез).
+7. **Только on-demand** — продавец открывает вкладку и скачивает PDF в любой момент; данные живые. Планового среза/крона нет.
 
 Детали: [`STOCK_TAB_IMPLEMENTATION`](./STOCK_TAB_IMPLEMENTATION_2026-11-30.md).
 
@@ -201,8 +202,8 @@ erDiagram
 
 ## 11. Go-live чеклист
 
-- [ ] Применить миграцию `feedback-admin/supabase/060_stock_snapshots.sql` (сначала staging).
-- [ ] env `feedback-app` (Vercel): `POSTER_TOKEN` (есть), `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `CRON_SECRET`.
+- [ ] env `feedback-app` (Vercel): `POSTER_TOKEN` (есть), `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`.
+- [x] ~~Миграция 060 / крон 15:00~~ — убраны (остатки on-demand).
 - [ ] Проверить маппинг склад↔магазин (`feedback-admin/scripts/verify-poster-store-storage-map.mjs`).
 - [ ] Для «Списання»: подтвердить склад «Списання хліб» (`storage.getStorages`). *(блокер записи)*
 - [ ] Для «Постачання»: подтвердить формат денег в `createSupply` на staging. *(блокер записи)*
