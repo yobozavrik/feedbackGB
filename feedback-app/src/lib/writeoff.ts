@@ -1,4 +1,5 @@
 import { loadPosterCatalog } from "./stock";
+import { posterRequest } from "./poster";
 import { formatProductUnitUk } from "./productUnits";
 
 /** Categories offered for bread write-off: Крафтовий хліб (36), Пиріжечки (38). */
@@ -75,4 +76,24 @@ export function writeoffCatalogMap(cats: WriteoffCategory[]): Map<number, Writeo
   const m = new Map<number, WriteoffItem>();
   for (const c of cats) for (const it of c.items) m.set(it.product_id, it);
   return m;
+}
+
+type RawLeftover = { ingredient_id: string | number; storage_ingredient_left: string | number };
+
+/**
+ * Current leftovers of one storage as ingredient_id → quantity. Used to show
+ * «залишок N шт» and to flag over-stock lines; never blocks an act.
+ */
+export async function loadLeftoverMap(storageId: number, token: string): Promise<Map<number, number>> {
+  const rows = await posterRequest<RawLeftover[]>(
+    "storage.getStorageLeftovers",
+    { storage_id: String(storageId), zero_leftovers: "true" },
+    token,
+  );
+  const map = new Map<number, number>();
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const qty = Number(r.storage_ingredient_left);
+    map.set(Number(r.ingredient_id), Number.isFinite(qty) ? qty : 0);
+  }
+  return map;
 }

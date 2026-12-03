@@ -21,6 +21,8 @@ app/api/auth/me/route.ts
 app/api/cron/daily-report/route.ts
 app/api/cron/mirror-to-drive/route.ts
 app/api/r/photo/[id]/route.ts
+app/api/r/writeoff/[id]/route.ts
+lib/breadWriteoffTelegram.ts
 app/api/stores/route.ts
 components/PostHogProvider.tsx
 lib/analytics.ts

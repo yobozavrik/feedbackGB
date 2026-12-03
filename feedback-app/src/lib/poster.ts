@@ -44,6 +44,22 @@ export async function posterRequest<T>(
 }
 
 /**
+ * Error codes of {@link posterPost}. Only `poster_rejected` proves that Poster
+ * did NOT perform the write (it answered with an `error` body). Every other
+ * code means the outcome is unknown — the write may have been applied.
+ */
+export type PosterPostErrorCode =
+  | "poster_rejected"
+  | "poster_unavailable"
+  | "poster_http_error"
+  | "poster_invalid_response";
+
+/** True when a failed write is known not to have been applied by Poster. */
+export function isDefinitePosterRejection(err: unknown): boolean {
+  return err instanceof PosterApiError && err.code === "poster_rejected";
+}
+
+/**
  * Server-only Poster POST request (write methods like storage.createMoving).
  * Token stays in the URL query; params go in the form-urlencoded body, so they
  * never leak via the URL. Supports Poster's nested keys, e.g. `ingredient[0][id]`.
@@ -67,9 +83,10 @@ export async function posterPost<T>(
       signal: AbortSignal.timeout(20000),
     });
   } catch {
+    // Timeout / network: the request may have reached Poster.
     throw new PosterApiError("poster_unavailable");
   }
-  if (!response.ok) throw new PosterApiError("poster_unavailable");
+  if (!response.ok) throw new PosterApiError("poster_http_error");
 
   let parsed: { response?: T; error?: unknown };
   try {
@@ -77,7 +94,10 @@ export async function posterPost<T>(
   } catch {
     throw new PosterApiError("poster_invalid_response");
   }
-  if (!parsed || typeof parsed !== "object" || parsed.error || !("response" in parsed)) {
+  if (parsed && typeof parsed === "object" && parsed.error) {
+    throw new PosterApiError("poster_rejected");
+  }
+  if (!parsed || typeof parsed !== "object" || !("response" in parsed)) {
     throw new PosterApiError("poster_invalid_response");
   }
   return parsed.response as T;

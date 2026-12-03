@@ -1,28 +1,90 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
+import { getServerSupabase } from "@/lib/supabase";
 import { getPosterToken } from "@/lib/poster";
-import { getWriteoffCatalog } from "@/lib/writeoff";
+import { resolveStorageId } from "@/lib/stock";
+import { getWriteoffCatalog, loadLeftoverMap } from "@/lib/writeoff";
+import { loadWriteoffActor } from "@/lib/writeoffAccess";
+import { kyivDayStart } from "@/lib/writeoffService";
+import { isMissingTable, WRITEOFF_TABLE } from "@/lib/writeoffRuntime";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/writeoff/catalog
- * Products eligible for bread write-off (categories 36/38) grouped by category.
- * The catalog is global; store selection happens only at submit time.
+ * GET /api/writeoff/catalog?store_id=<id>
+ * Write-off catalog (categories 36/38). With `store_id` (which the caller may
+ * use) every item also gets `left` — the current Poster leftover on that
+ * store's storage — and `today` lists acts of that store since 00:00 Kyiv.
+ * Leftovers are best effort: `left_status` says why they are missing.
  */
-export async function GET() {
+export async function GET(req: Request) {
   const session = await verifySession(cookies().get(SESSION_COOKIE)?.value);
   if (!session) return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
 
   const token = getPosterToken();
   if (!token) return NextResponse.json({ error: "poster_not_configured" }, { status: 503 });
 
+  let categories;
   try {
-    const categories = await getWriteoffCatalog(token);
-    return NextResponse.json({ categories });
+    categories = await getWriteoffCatalog(token);
   } catch {
     return NextResponse.json({ error: "poster_unavailable" }, { status: 502 });
   }
+
+  const rawStore = new URL(req.url).searchParams.get("store_id");
+  if (rawStore == null) return NextResponse.json({ categories });
+
+  const storeId = Number(rawStore);
+  if (!Number.isInteger(storeId) || storeId <= 0) {
+    return NextResponse.json({ error: "invalid_store" }, { status: 400 });
+  }
+  const db = getServerSupabase();
+  if (!db) return NextResponse.json({ error: "db_error" }, { status: 503 });
+  const actor = await loadWriteoffActor(db, session.uid);
+  if (!actor || !actor.stores.some((s) => s.id === storeId)) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+
+  // Leftovers (never blocks the screen).
+  let leftStatus: "ok" | "storage_unmapped" | "poster_unavailable" = "ok";
+  let left: Map<number, number> | null = null;
+  try {
+    const storageId = await resolveStorageId(storeId, token);
+    if (storageId == null) leftStatus = "storage_unmapped";
+    else left = await loadLeftoverMap(storageId, token);
+  } catch {
+    leftStatus = "poster_unavailable";
+  }
+
+  // Acts of this store today (warning before the second act of the day).
+  let todayStatus: "ok" | "not_installed" | "db_error" = "ok";
+  let today: Array<{ created_at: string; total_qty: number; status: string }> = [];
+  const { data, error } = await db
+    .from(WRITEOFF_TABLE)
+    .select("created_at, total_qty, status")
+    .eq("store_id", storeId)
+    .in("status", ["posted", "posting", "uncertain"])
+    .gte("created_at", kyivDayStart(new Date()).toISOString())
+    .order("created_at", { ascending: true })
+    .limit(50);
+  if (error) todayStatus = isMissingTable(error) ? "not_installed" : "db_error";
+  else today = (data ?? []).map((r: { created_at: string; total_qty: number; status: string }) => ({
+    created_at: r.created_at,
+    total_qty: Number(r.total_qty),
+    status: r.status,
+  }));
+
+  const withLeft = categories.map((c) => ({
+    ...c,
+    items: c.items.map((it) => ({ ...it, left: left ? (left.get(it.ingredient_id) ?? 0) : null })),
+  }));
+
+  return NextResponse.json({
+    categories: withLeft,
+    left_status: leftStatus,
+    today,
+    today_status: todayStatus,
+  });
 }

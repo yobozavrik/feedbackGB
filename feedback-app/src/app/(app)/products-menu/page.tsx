@@ -20,7 +20,7 @@ const STORE_ACTIONS = [
     emoji: "🗑️",
     tint: "bg-cat-supply",
     title: "Списання хлібу",
-    subtitle: "Крафтовий хліб + пиріжечки",
+    subtitle: "Крафтовий хліб + пиріжечки · з фото",
   },
   {
     href: "/products-menu/supply",
