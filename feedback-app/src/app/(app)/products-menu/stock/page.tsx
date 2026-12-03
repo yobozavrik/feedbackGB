@@ -1,13 +1,13 @@
 import { Header } from "@/components/Header";
 import { StockView } from "@/components/StockView";
+import { isStockLiveEnabled } from "@/lib/stockAccess";
 
 export const dynamic = "force-dynamic";
 
 /**
- * «Залишки» — live product stock for the seller's own store(s). Data comes from
- * Poster (read-only) via /api/stock/*; access is restricted to stores the seller
- * is attached to. On-demand only: the seller opens the tab and downloads the PDF
- * whenever they want — there is no scheduled push.
+ * «Залишки» — the official daily cut at 15:00 (Kyiv) for the seller's own
+ * store(s), stored and downloadable as PDF. A seller on replacement picks the
+ * store they are at. Live stock is parked behind a stub (STOCK_LIVE_ENABLED).
  */
 export default function StockPage() {
   return (
@@ -15,11 +15,11 @@ export default function StockPage() {
       <Header subtitle="Залишки" back={{ href: "/products-menu", label: "Продукція магазину" }} />
 
       <p className="mb-4 px-1 text-body text-ink-700">
-        Залишки готової продукції по ваших магазинах, розбивка по категоріях, у
-        шт/кг. Дані актуальні на момент відкриття — завантажте PDF будь-коли.
+        Щодня о 15:00 фіксуємо залишки готової продукції по ваших магазинах —
+        по категоріях, у шт/кг. Оберіть магазин і завантажте PDF.
       </p>
 
-      <StockView />
+      <StockView liveEnabled={isStockLiveEnabled()} />
     </main>
   );
 }

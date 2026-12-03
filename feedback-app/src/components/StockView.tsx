@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { StockLiveView } from "@/components/StockLiveView";
 
 interface Store {
   id: number;
@@ -20,12 +21,19 @@ interface StockCategory {
 }
 interface Snapshot {
   store_id: number;
-  storage_id: number | null;
   taken_at: string;
-  status: "ok" | "storage_unmapped" | "poster_unavailable";
   categories: StockCategory[];
   total_items: number;
   total_in_stock: number;
+}
+type DailyStatus = "ok" | "storage_unmapped" | "failed";
+interface Daily {
+  snapshot: Snapshot | null;
+  snapshot_date: string | null;
+  latest_date: string | null;
+  latest_status: DailyStatus | null;
+  today: string;
+  kyiv_hour: number;
 }
 
 function fmtQty(q: number): string {
@@ -36,26 +44,48 @@ function fmtQty(q: number): string {
 
 function fmtTime(iso: string): string {
   try {
-    return new Intl.DateTimeFormat("uk-UA", {
-      timeZone: "Europe/Kyiv",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(iso));
+    return new Intl.DateTimeFormat("uk-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" }).format(
+      new Date(iso),
+    );
   } catch {
     return "";
   }
 }
 
-export function StockView() {
+function prevDay(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/** «03.12 (сьогодні)» / «02.12 (вчора)» / «29.11». */
+function dayLabel(date: string, today: string): string {
+  const [, m, d] = date.split("-");
+  const short = `${d}.${m}`;
+  if (date === today) return `${short} (сьогодні)`;
+  if (date === prevDay(today)) return `${short} (вчора)`;
+  return short;
+}
+
+const card = "rounded-card border border-ink-300/20 bg-elev p-4 text-body text-ink-700";
+const warn = "rounded-card border border-warning/40 bg-warning-soft p-4 text-body text-ink-900";
+
+/**
+ * «Залишки» — the official daily 15:00 cut per store. A seller picks one of
+ * their stores (home or replacement; nothing is remembered) and downloads the
+ * stored PDF. Before 15:00 the latest (yesterday's) cut is shown. Live stock is
+ * a disabled «скоро» stub unless STOCK_LIVE_ENABLED=1.
+ */
+export function StockView({ liveEnabled }: { liveEnabled: boolean }) {
   const [stores, setStores] = useState<Store[] | null>(null);
   const [storesError, setStoresError] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [daily, setDaily] = useState<Daily | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showZero, setShowZero] = useState(true);
+  const [showLive, setShowLive] = useState(false);
 
-  // Load the seller's stores once.
   useEffect(() => {
     let active = true;
     (async () => {
@@ -75,54 +105,42 @@ export function StockView() {
     };
   }, []);
 
-  const loadSnapshot = useCallback(async (storeId: number) => {
+  const loadDaily = useCallback(async (storeId: number) => {
     setLoading(true);
     setError(null);
-    setSnapshot(null);
+    setDaily(null);
     try {
-      const res = await fetch(`/api/stock/snapshot?store_id=${storeId}`, { cache: "no-store" });
-      const data = (await res.json()) as { snapshot?: Snapshot; error?: string };
-      if (!res.ok || !data.snapshot) {
-        if (data.snapshot) setSnapshot(data.snapshot);
-        setError(
-          data.error === "poster_unavailable"
-            ? "Poster тимчасово недоступний"
-            : "Не вдалося отримати залишки",
-        );
-        return;
-      }
-      setSnapshot(data.snapshot);
+      const res = await fetch(`/api/stock/daily?store_id=${storeId}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(String(res.status));
+      setDaily((await res.json()) as Daily);
     } catch {
-      setError("Не вдалося отримати залишки");
+      setError("Не вдалося завантажити зріз залишків");
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (selected != null) void loadSnapshot(selected);
-  }, [selected, loadSnapshot]);
+    if (selected != null) void loadDaily(selected);
+  }, [selected, loadDaily]);
 
-  if (storesError) {
-    return <p className="rounded-card border border-ink-300/20 bg-elev p-4 text-body text-ink-700">{storesError}</p>;
-  }
-  if (stores == null) {
-    return <p className="px-1 text-body text-ink-500">Завантаження…</p>;
-  }
-  if (stores.length === 0) {
-    return (
-      <p className="rounded-card border border-ink-300/20 bg-elev p-4 text-body text-ink-700">
-        До вашого профілю не прикріплено жодного магазину.
-      </p>
-    );
-  }
+  if (storesError) return <p className={card}>{storesError}</p>;
+  if (stores == null) return <p className="px-1 text-body text-ink-500">Завантаження…</p>;
+  if (stores.length === 0) return <p className={card}>До вашого профілю не прикріплено жодного магазину.</p>;
+
+  const snap = daily?.snapshot ?? null;
+  const today = daily?.today ?? "";
+  const todayMissing = daily != null && daily.latest_date !== today;
+  const todayFailed = daily != null && daily.latest_date === today && daily.latest_status === "failed";
+  const unmapped = daily != null && daily.latest_status === "storage_unmapped";
 
   return (
     <div className="space-y-4">
-      {/* Store selector (hidden when there is only one) */}
       {stores.length > 1 && (
         <div>
-          <h2 className="mb-2 px-1 font-display text-[15px] font-semibold text-ink-900">Оберіть магазин</h2>
+          <h2 className="mb-2 px-1 font-display text-[15px] font-semibold text-ink-900">
+            Оберіть магазин, де ви зараз
+          </h2>
           <div className="flex flex-wrap gap-2">
             {stores.map((s) => (
               <button
@@ -143,7 +161,7 @@ export function StockView() {
         </div>
       )}
 
-      {loading && <p className="px-1 text-body text-ink-500">Отримуємо залишки з Poster…</p>}
+      {loading && <p className="px-1 text-body text-ink-500">Завантажуємо зріз…</p>}
 
       {error && !loading && (
         <div className="rounded-card border border-danger/30 bg-danger-soft p-4 text-body text-ink-900">
@@ -151,7 +169,7 @@ export function StockView() {
           {selected != null && (
             <button
               type="button"
-              onClick={() => loadSnapshot(selected)}
+              onClick={() => loadDaily(selected)}
               className="mt-2.5 block w-full rounded-card bg-elev py-2 text-[13px] font-medium text-ink-700 shadow-soft transition-all active:scale-[0.99]"
             >
               Спробувати ще раз
@@ -160,76 +178,90 @@ export function StockView() {
         </div>
       )}
 
-      {snapshot && snapshot.status === "storage_unmapped" && (
-        <p className="rounded-card border border-warning/40 bg-warning-soft p-4 text-body text-ink-900">
-          Для цього магазину не підтверджено склад у Poster.
-        </p>
-      )}
-
-      {snapshot && snapshot.status === "ok" && (
+      {daily && !loading && (
         <>
-          <div className="flex items-center justify-between px-1">
-            <p className="text-[12px] text-ink-500">
-              Зріз: сьогодні {fmtTime(snapshot.taken_at)} (Київ) · {snapshot.total_in_stock} у наявності з{" "}
-              {snapshot.total_items}
+          {unmapped && <p className={warn}>Для цього магазину не підтверджено склад у Poster — зріз не формується.</p>}
+          {todayFailed && (
+            <p className={warn}>
+              Сьогоднішній зріз о 15:00 не вдався (Poster не відповів).
+              {snap ? " Показано останній доступний." : ""}
             </p>
-            <button
-              type="button"
-              onClick={() => selected != null && loadSnapshot(selected)}
-              className="rounded-full bg-elev px-3 py-1 text-[12px] font-medium text-ink-700 shadow-soft transition-all active:scale-95"
-            >
-              ↻ Оновити
-            </button>
-          </div>
-
-          <label className="flex items-center gap-2 px-1 text-[13px] text-ink-700">
-            <input type="checkbox" checked={showZero} onChange={(e) => setShowZero(e.target.checked)} />
-            Показувати нульові залишки
-          </label>
-
-          {selected != null && (
-            <a
-              href={`/api/stock/report?store_id=${selected}`}
-              className="block rounded-card bg-brand-500 py-3 text-center font-display text-[15px] font-bold text-on-brand shadow-soft transition-all active:scale-[0.99]"
-            >
-              ⬇ Завантажити PDF
-            </a>
+          )}
+          {todayMissing && !unmapped && (
+            <p className={card}>
+              {daily.kyiv_hour < 15
+                ? "Сьогоднішній зріз з'явиться о 15:00."
+                : "Сьогоднішнього зрізу ще немає — він формується о 15:00, зазвичай за кілька хвилин."}
+            </p>
           )}
 
-          {snapshot.categories.map((cat) => {
-            const items = showZero ? cat.items : cat.items.filter((i) => i.quantity > 0);
-            if (items.length === 0) return null;
-            return (
-              <div key={cat.category_id} className="rounded-card border border-ink-300/20 bg-elev p-4 shadow-soft">
-                <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-ink-500">
-                  {cat.category_name}
-                </div>
-                {items.map((item) => (
-                  <div key={item.product_id} className="flex items-center justify-between py-1 text-[13px]">
-                    <span className={item.quantity > 0 ? "text-ink-700" : "text-ink-500"}>{item.name}</span>
-                    <span className={`font-bold ${item.quantity > 0 ? "text-ink-900" : "text-ink-500"}`}>
-                      {fmtQty(item.quantity)} {item.unit ?? ""}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            );
-          })}
+          {!snap && !unmapped && <p className={card}>Зрізів за останні дні немає.</p>}
 
-          {snapshot.categories.length === 0 ? (
-            <p className="rounded-card border border-ink-300/20 bg-elev p-4 text-body text-ink-700">
-              Немає товарів для відображення.
-            </p>
-          ) : (
-            !showZero &&
-            snapshot.total_in_stock === 0 && (
-              <p className="rounded-card border border-ink-300/20 bg-elev p-4 text-body text-ink-700">
-                Зараз нічого немає в наявності. Увімкніть «Показувати нульові залишки», щоб побачити весь список.
+          {snap && daily.snapshot_date && (
+            <>
+              <p className="px-1 text-[12px] text-ink-500">
+                Зріз на 15:00 · {dayLabel(daily.snapshot_date, today)} · зафіксовано о {fmtTime(snap.taken_at)} (Київ) ·{" "}
+                {snap.total_in_stock} у наявності з {snap.total_items}
               </p>
-            )
+
+              <a
+                href={`/api/stock/daily/report?store_id=${selected}`}
+                className="block rounded-card bg-brand-500 py-3 text-center font-display text-[15px] font-bold text-on-brand shadow-soft transition-all active:scale-[0.99]"
+              >
+                ⬇ Завантажити PDF · {dayLabel(daily.snapshot_date, today)}
+              </a>
+
+              <label className="flex items-center gap-2 px-1 text-[13px] text-ink-700">
+                <input type="checkbox" checked={showZero} onChange={(e) => setShowZero(e.target.checked)} />
+                Показувати нульові залишки
+              </label>
+
+              {snap.categories.map((cat) => {
+                const items = showZero ? cat.items : cat.items.filter((i) => i.quantity > 0);
+                if (items.length === 0) return null;
+                return (
+                  <div key={cat.category_id} className="rounded-card border border-ink-300/20 bg-elev p-4 shadow-soft">
+                    <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-ink-500">
+                      {cat.category_name}
+                    </div>
+                    {items.map((item) => (
+                      <div key={item.product_id} className="flex items-center justify-between py-1 text-[13px]">
+                        <span className={item.quantity > 0 ? "text-ink-700" : "text-ink-500"}>{item.name}</span>
+                        <span className={`font-bold ${item.quantity > 0 ? "text-ink-900" : "text-ink-500"}`}>
+                          {fmtQty(item.quantity)} {item.unit ?? ""}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+
+              {snap.categories.length === 0 ? (
+                <p className={card}>Немає товарів для відображення.</p>
+              ) : (
+                !showZero &&
+                snap.total_in_stock === 0 && (
+                  <p className={card}>
+                    На момент зрізу нічого не було в наявності. Увімкніть «Показувати нульові залишки», щоб побачити весь
+                    список.
+                  </p>
+                )
+              )}
+            </>
           )}
         </>
       )}
+
+      {/* «Живі» залишки: stub until STOCK_LIVE_ENABLED=1 (code kept in StockLiveView). */}
+      <button
+        type="button"
+        disabled={!liveEnabled}
+        onClick={() => setShowLive((v) => !v)}
+        className="block w-full rounded-card border border-ink-300/30 bg-elev py-2.5 text-center text-[13px] font-medium text-ink-700 transition-all active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {liveEnabled ? (showLive ? "Сховати залишки зараз" : "Залишки зараз") : "Залишки зараз — скоро"}
+      </button>
+      {liveEnabled && showLive && <StockLiveView />}
     </div>
   );
 }

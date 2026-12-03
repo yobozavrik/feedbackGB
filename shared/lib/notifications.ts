@@ -9,7 +9,9 @@ export type NotificationType =
   | "feedback.assigned_to_admin"
   | "feedback.status_in_progress_for_seller"
   | "feedback.status_resolved_for_seller"
-  | "feedback.status_rejected_for_seller";
+  | "feedback.status_rejected_for_seller"
+  // Daily 15:00 stock snapshot is ready (feedback-app /api/cron/stock-daily).
+  | "stock.snapshot_ready";
 
 export interface NotificationRow {
   id: string;

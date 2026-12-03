@@ -4,6 +4,7 @@ import { SESSION_COOKIE, verifySession } from "@/lib/session";
 import { getServerSupabase } from "@/lib/supabase";
 import { getPosterToken } from "@/lib/poster";
 import { buildStoreStockSnapshot, getSellerStores } from "@/lib/stock";
+import { isStockLiveEnabled } from "@/lib/stockAccess";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,6 +18,8 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const session = await verifySession(cookies().get(SESSION_COOKIE)?.value);
   if (!session) return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
+  // Parked behind a stub: the official cut is the 15:00 snapshot (/api/stock/daily).
+  if (!isStockLiveEnabled()) return NextResponse.json({ error: "live_disabled" }, { status: 404 });
 
   const storeId = Number(new URL(req.url).searchParams.get("store_id"));
   if (!Number.isInteger(storeId) || storeId <= 0) {

@@ -4,25 +4,13 @@ import { SESSION_COOKIE, verifySession } from "@/lib/session";
 import { getServerSupabase } from "@/lib/supabase";
 import { getPosterToken } from "@/lib/poster";
 import { buildStoreStockSnapshot, getSellerStores } from "@/lib/stock";
+import { isStockLiveEnabled } from "@/lib/stockAccess";
 import { buildStockPdf } from "@/lib/stockPdf";
-import { DEJAVU_REGULAR_B64, DEJAVU_BOLD_B64 } from "@/lib/fonts/dejavu";
+import { getStockPdfFonts } from "@/lib/stockPdfFonts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-
-// Fonts are embedded as base64 (DejaVu subset, Cyrillic) so PDF generation
-// needs no network, filesystem or output-file tracing on serverless.
-let fontCache: { regular: Uint8Array; bold: Uint8Array } | null = null;
-function getFonts(): { regular: Uint8Array; bold: Uint8Array } {
-  if (!fontCache) {
-    fontCache = {
-      regular: new Uint8Array(Buffer.from(DEJAVU_REGULAR_B64, "base64")),
-      bold: new Uint8Array(Buffer.from(DEJAVU_BOLD_B64, "base64")),
-    };
-  }
-  return fontCache;
-}
 
 /**
  * GET /api/stock/report?store_id=<id>
@@ -33,6 +21,8 @@ function getFonts(): { regular: Uint8Array; bold: Uint8Array } {
 export async function GET(req: Request) {
   const session = await verifySession(cookies().get(SESSION_COOKIE)?.value);
   if (!session) return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
+  // Parked behind a stub: the official cut is the 15:00 snapshot (/api/stock/daily).
+  if (!isStockLiveEnabled()) return NextResponse.json({ error: "live_disabled" }, { status: 404 });
 
   const storeId = Number(new URL(req.url).searchParams.get("store_id"));
   if (!Number.isInteger(storeId) || storeId <= 0) {
@@ -74,7 +64,7 @@ export async function GET(req: Request) {
 
   let pdf: Uint8Array;
   try {
-    const fonts = getFonts();
+    const fonts = getStockPdfFonts();
     pdf = await buildStockPdf(snapshot, { storeName }, fonts.regular, fonts.bold);
   } catch {
     return NextResponse.json({ error: "pdf_failed" }, { status: 500 });

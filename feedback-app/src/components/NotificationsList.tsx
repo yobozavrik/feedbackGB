@@ -7,6 +7,7 @@ import { AlertTriangleIcon, BellIcon } from "@/components/icons";
 
 interface NotificationItem {
   id: string;
+  type?: string;
   title: string;
   body: string;
   feedback_id: string | null;
@@ -63,6 +64,7 @@ export function NotificationsList() {
     (n: NotificationItem) => {
       if (!n.is_read) markRead(n.id);
       if (n.feedback_id) router.push(`/my-requests/${n.feedback_id}`);
+      else if (n.type === "stock.snapshot_ready") router.push("/products-menu/stock");
     },
     [markRead, router],
   );

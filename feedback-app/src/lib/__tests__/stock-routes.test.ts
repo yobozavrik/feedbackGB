@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   token: "tok" as string | null,
   snapshotStatus: "ok" as string,
   snapshotCalls: [] as number[],
+  dailyRows: [] as unknown[],
 }));
 
 vi.mock("next/headers", () => ({ cookies: () => ({ get: () => ({ value: "tok" }) }) }));
@@ -25,10 +26,14 @@ vi.mock("@/lib/supabase", () => ({
           ? { data: state.actor, error: null }
           : table === "v_stores"
             ? state.storesView
-            : { data: null, error: null };
+            : table === "stock_daily_snapshots"
+              ? { data: state.dailyRows, error: null }
+              : { data: null, error: null };
       const chain: Record<string, unknown> = {
         select: () => chain,
         eq: () => chain,
+        order: () => chain,
+        limit: async () => res,
         maybeSingle: async () =>
           table === "v_stores" ? { data: { name: "Арсенал" }, error: null } : res,
         then: (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) => Promise.resolve(res).then(ok, ko),
@@ -61,6 +66,8 @@ vi.mock("@/lib/stock", async (orig) => ({
 import { GET as snapshotGET } from "@/app/api/stock/snapshot/route";
 import { GET as reportGET } from "@/app/api/stock/report/route";
 import { GET as storesGET } from "@/app/api/stock/stores/route";
+import { GET as dailyGET } from "@/app/api/stock/daily/route";
+import { GET as dailyReportGET } from "@/app/api/stock/daily/report/route";
 
 const url = (path: string, store?: string) =>
   new Request(`http://local/api/stock/${path}${store !== undefined ? `?store_id=${store}` : ""}`);
@@ -73,6 +80,8 @@ beforeEach(() => {
   state.token = "tok";
   state.snapshotStatus = "ok";
   state.snapshotCalls = [];
+  state.dailyRows = [];
+  process.env.STOCK_LIVE_ENABLED = "1";
 });
 
 describe.each([
@@ -124,6 +133,112 @@ describe.each([
     const res = await GET(url(name, "7"));
     expect(res.status).toBe(502);
     expect(await res.json()).toMatchObject({ error: "poster_unavailable" });
+  });
+});
+
+describe.each([
+  ["snapshot", snapshotGET],
+  ["report", reportGET],
+] as const)("live /api/stock/%s is a stub by default", (name, GET) => {
+  it("404 live_disabled without STOCK_LIVE_ENABLED, Poster not called", async () => {
+    delete process.env.STOCK_LIVE_ENABLED;
+    const res = await GET(url(name, "7"));
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "live_disabled" });
+    expect(state.snapshotCalls).toEqual([]);
+  });
+
+  it("still 401 without a session", async () => {
+    delete process.env.STOCK_LIVE_ENABLED;
+    state.session = null;
+    expect((await GET(url(name, "7"))).status).toBe(401);
+  });
+});
+
+const DAILY_OK = {
+  snapshot_date: "2026-12-03",
+  status: "ok",
+  storage_id: 12,
+  taken_at: "2026-12-03T13:00:06Z",
+  data: {
+    categories: [{ category_id: "10", category_name: "Хліб", items: [{ product_id: 1, name: "Багет", unit: "шт", quantity: 5 }] }],
+    total_items: 1,
+    total_in_stock: 1,
+  },
+};
+
+describe.each([
+  ["daily", dailyGET],
+  ["daily/report", dailyReportGET],
+] as const)("/api/stock/%s access (15:00 cut)", (name, GET) => {
+  beforeEach(() => {
+    state.dailyRows = [DAILY_OK];
+  });
+
+  it("401 without a session", async () => {
+    state.session = null;
+    expect((await GET(url(name, "7"))).status).toBe(401);
+  });
+
+  it.each(["", "0", "abc"])("400 for store_id=%s", async (v) => {
+    expect((await GET(url(name, v))).status).toBe(400);
+  });
+
+  it("403 for a seller on someone else's store", async () => {
+    expect((await GET(url(name, "8"))).status).toBe(403);
+  });
+
+  it("403 for a deactivated user / stale admin role", async () => {
+    state.actor = { role: "admin", is_active: false };
+    expect((await GET(url(name, "7"))).status).toBe(403);
+    state.actor = { role: "seller", is_active: true };
+    state.session = { uid: "u1", role: "admin" };
+    expect((await GET(url(name, "8"))).status).toBe(403);
+  });
+
+  it("works with live stock disabled and never calls Poster", async () => {
+    delete process.env.STOCK_LIVE_ENABLED;
+    expect((await GET(url(name, "7"))).status).toBe(200);
+    state.actor = { role: "admin", is_active: true };
+    expect((await GET(url(name, "8"))).status).toBe(200);
+    expect(state.snapshotCalls).toEqual([]);
+  });
+});
+
+describe("/api/stock/daily payload", () => {
+  it("latest ok cut + newest row status + Kyiv today", async () => {
+    state.dailyRows = [{ ...DAILY_OK, snapshot_date: "2026-12-04", status: "failed", data: {} }, DAILY_OK];
+    const body = await (await dailyGET(url("daily", "7"))).json();
+    expect(body).toMatchObject({ snapshot_date: "2026-12-03", latest_date: "2026-12-04", latest_status: "failed" });
+    expect(body.snapshot.categories[0].items[0].name).toBe("Багет");
+    expect(body.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(typeof body.kyiv_hour).toBe("number");
+  });
+
+  it("no cuts yet → snapshot null (200)", async () => {
+    const res = await dailyGET(url("daily", "7"));
+    expect(res.status).toBe(200);
+    expect((await res.json()).snapshot).toBeNull();
+  });
+});
+
+describe("/api/stock/daily/report PDF", () => {
+  it("PDF of the stored cut, file named by store and date", async () => {
+    state.dailyRows = [DAILY_OK];
+    const res = await dailyReportGET(url("daily/report", "7"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("application/pdf");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("content-disposition")).toBe('attachment; filename="zalyshky-7-2026-12-03-1500.pdf"');
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    expect(Buffer.from(bytes.slice(0, 5)).toString("latin1")).toBe("%PDF-");
+  });
+
+  it("404 no_snapshot when there is no ok cut", async () => {
+    state.dailyRows = [{ ...DAILY_OK, status: "failed", data: {} }];
+    const res = await dailyReportGET(url("daily/report", "7"));
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "no_snapshot" });
   });
 });
 

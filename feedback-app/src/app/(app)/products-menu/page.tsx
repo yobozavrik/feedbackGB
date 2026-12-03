@@ -13,7 +13,7 @@ const STORE_ACTIONS = [
     emoji: "📦",
     tint: "bg-cat-missing",
     title: "Залишки",
-    subtitle: "Звіт по товарах · PDF · будь-коли",
+    subtitle: "Зріз о 15:00 · PDF",
   },
   {
     href: "/products-menu/writeoff",
