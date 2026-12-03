@@ -56,6 +56,14 @@ describe("summarizeBreadActs", () => {
     expect(s.products.map((p) => p.name)).toEqual(["Житній", "Абрикосовий", "Багет"]);
   });
 
+  it("cancelled acts are excluded from every KPI but counted separately", () => {
+    const s = summarizeBreadActs([
+      row({ id: "1" }),
+      row({ id: "2", status: "cancelled", store_id: 9, over_stock_count: 2, poster_moving_id: null }),
+    ]);
+    expect(s).toMatchObject({ acts: 1, posted_qty: 3, stores: 1, over_stock_acts: 0, not_posted: 0, cancelled_acts: 1 });
+  });
+
   it("handles an empty period", () => {
     expect(summarizeBreadActs([])).toMatchObject({ acts: 0, posted_qty: 0, stores: 0, products: [] });
   });

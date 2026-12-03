@@ -32,6 +32,7 @@ const STATUS_LABEL: Record<BreadActRow["status"], string> = {
   failed: "Помилка Poster",
   uncertain: "Перевіряється",
   posting: "Проводиться",
+  cancelled: "Скасовано",
 };
 
 function statusLabel(row: BreadActRow): string {
@@ -44,6 +45,7 @@ function statusTag(row: BreadActRow) {
   }
   if (row.status === "failed") return <Tag color="error">Помилка Poster</Tag>;
   if (row.status === "uncertain") return <Tag color="processing">Перевіряється</Tag>;
+  if (row.status === "cancelled") return <Tag>Скасовано</Tag>;
   return <Tag>Проводиться</Tag>;
 }
 
@@ -246,6 +248,13 @@ export function BreadWriteoffsWorkspace() {
             ) : null}
             {summary.dry_run_acts > 0 ? (
               <Alert type="info" showIcon message={`Сухий прогін: ${summary.dry_run_acts} акт(ів) — у Poster не записані й у «Списано» не враховані.`} />
+            ) : null}
+            {summary.cancelled_acts > 0 ? (
+              <Alert
+                type="info"
+                showIcon
+                message={`Скасовано продавчинями: ${summary.cancelled_acts} — Poster їх не прийняв, у Poster нічого не записано; у показниках не враховані.`}
+              />
             ) : null}
           </>
         ) : null}

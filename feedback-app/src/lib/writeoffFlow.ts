@@ -22,6 +22,7 @@ import {
 } from "./writeoffService";
 import {
   buildWriteoffDeps,
+  cancelActRow,
   claimAct,
   findActBy,
   insertAct,
@@ -89,6 +90,7 @@ export async function retryAct(
 
     if (act.status === "posted") return { status: 200, body: { ok: true, duplicate: true, ...actPayload(act) } };
     if (act.status === "posting") return fail(409, "in_progress", actPayload(act));
+    if (act.status === "cancelled") return fail(409, "cancelled", actPayload(act));
 
     const previous = act.status as ActStatus;
     // The picture never reached storage on the first attempt: re-upload it now
@@ -108,6 +110,24 @@ export async function retryAct(
     const claimed: ActRow = { ...act, status: "posting", attempts: act.attempts + 1 };
     const result = await processAct(claimed, previous, deps, photo?.mime === act.photo_mime ? photo.bytes : undefined);
     return resultToFlow(claimed, result);
+  } catch (err) {
+    return mapThrown(err);
+  }
+}
+
+/**
+ * «Скасувати» a failed act: Poster rejected it (or the photo never got stored),
+ * so no moving exists and dropping it is safe. `uncertain` acts are refused —
+ * their moving may exist in Poster; they must be retried (looked up) instead.
+ */
+export async function cancelAct(db: Db, actor: WriteoffActor, act: ActRow): Promise<FlowResult> {
+  try {
+    if (act.created_by !== actor.uid && !actor.isAdmin) return fail(403, "forbidden");
+    if (!actor.stores.some((s) => s.id === act.store_id)) return fail(403, "forbidden");
+    if (act.status === "cancelled") return { status: 200, body: { ok: true, ...actPayload(act) } };
+    if (act.status !== "failed") return fail(409, "not_cancellable", actPayload(act));
+    if (!(await cancelActRow(db, act.id, actor.uid))) return fail(409, "in_progress", actPayload(act));
+    return { status: 200, body: { ok: true, ...actPayload({ ...act, status: "cancelled" }) } };
   } catch (err) {
     return mapThrown(err);
   }

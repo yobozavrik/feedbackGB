@@ -11,6 +11,9 @@
 --               was created in Poster, a plain retry is safe
 --   uncertain — timeout / network / 5xx: the moving MAY exist; a retry first
 --               looks it up (moving_date + storages + lines) before creating
+--   cancelled — a `failed` act the author (or an admin) dropped: nothing exists
+--               in Poster, the act can no longer be retried. Only `failed` may
+--               be cancelled — an `uncertain` moving might exist in Poster.
 begin;
 
 create table if not exists feedbackgb.bread_writeoffs (
@@ -23,7 +26,7 @@ create table if not exists feedbackgb.bread_writeoffs (
   source text not null check (source in ('home_store','replacement_permission','admin')),
   client_submission_id uuid not null unique,
   status text not null default 'posting'
-    check (status in ('posting','posted','failed','uncertain')),
+    check (status in ('posting','posted','failed','uncertain','cancelled')),
   dry_run boolean not null default false,
   -- Poster-local time sent as moving[date] ("YYYY-MM-DD HH:MM:00"); reused on
   -- retry so an uncertain moving can be matched in storage.getMoves.
@@ -43,7 +46,10 @@ create table if not exists feedbackgb.bread_writeoffs (
   last_error text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  posted_at timestamptz
+  posted_at timestamptz,
+  cancelled_at timestamptz,
+  cancelled_by uuid references feedbackgb.users(id),
+  check ((status = 'cancelled') = (cancelled_at is not null))
 );
 
 create index if not exists bread_writeoffs_store_idx

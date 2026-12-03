@@ -72,7 +72,8 @@ export async function GET() {
       photo_url: photos.get(a.id) ?? null,
       photo_deleted: !!a.photo_deleted_at,
       can_retry: (a.status === "failed" || a.status === "uncertain") && a.last_error !== "photo_upload_failed",
-      photo_missing: a.last_error === "photo_upload_failed",
+      photo_missing: a.status === "failed" && a.last_error === "photo_upload_failed",
+      can_cancel: a.status === "failed",
       created_at: a.created_at,
     })),
   });

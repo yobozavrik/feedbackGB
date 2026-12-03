@@ -9,6 +9,7 @@ const runtime = vi.hoisted(() => ({
   updateAct: vi.fn(),
   uploadActPhoto: vi.fn(),
   buildWriteoffDeps: vi.fn(),
+  cancelActRow: vi.fn(),
 }));
 vi.mock("@/lib/writeoffRuntime", () => runtime);
 vi.mock("@/lib/writeoff", () => ({
@@ -24,7 +25,7 @@ vi.mock("@/lib/writeoff", () => ({
 }));
 vi.mock("@/lib/stock", () => ({ resolveStorageId: vi.fn(async () => 34), getSellerStores: vi.fn() }));
 
-import { retryAct, submitAct } from "@/lib/writeoffFlow";
+import { cancelAct, retryAct, submitAct } from "@/lib/writeoffFlow";
 import type { WriteoffActor } from "@/lib/writeoffAccess";
 import type { ActRow } from "@/lib/writeoffService";
 
@@ -78,6 +79,7 @@ beforeEach(() => {
   runtime.uploadActPhoto.mockImplementation(async () => { calls.push("photo.upload"); return true; });
   runtime.claimAct.mockImplementation(async () => { calls.push("db.claim"); return true; });
   runtime.updateAct.mockImplementation(async () => { calls.push("db.update"); });
+  runtime.cancelActRow.mockImplementation(async () => { calls.push("db.cancel"); return true; });
 });
 
 describe("submitAct", () => {
@@ -184,5 +186,76 @@ describe("retryAct", () => {
   it("uncertain act → Poster lookup before create", async () => {
     await retryAct({}, "tok", seller, storedAct({ status: "uncertain", last_error: "poster_uncertain" }));
     expect(deps.poster.listMoves).toHaveBeenCalled();
+  });
+});
+
+describe("cancelled acts", () => {
+  it("retry of a cancelled act → 409 cancelled, no claim, Poster NOT called", async () => {
+    const res = await retryAct({}, "tok", seller, storedAct({ status: "cancelled" }));
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe("cancelled");
+    expect(runtime.claimAct).not.toHaveBeenCalled();
+    expect(deps.poster.createMoving).not.toHaveBeenCalled();
+  });
+
+  it("resubmitting the same client_submission_id of a cancelled act → 409, nothing written", async () => {
+    runtime.findActBy.mockResolvedValue(storedAct({ status: "cancelled" }));
+    const res = await submitAct({}, "tok", seller, sub, new Date("2026-12-03T16:42:00Z"));
+    expect(res.status).toBe(409);
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("cancelAct", () => {
+  it("author cancels a failed act → 200 cancelled, Poster never touched", async () => {
+    const res = await cancelAct({}, seller, storedAct());
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe("cancelled");
+    expect(runtime.cancelActRow).toHaveBeenCalledWith({}, storedAct().id, "u1");
+    expect(runtime.buildWriteoffDeps).not.toHaveBeenCalled();
+  });
+
+  it("act whose photo never got stored (failed) can be cancelled", async () => {
+    expect((await cancelAct({}, seller, storedAct({ last_error: "photo_upload_failed" }))).status).toBe(200);
+  });
+
+  it("uncertain act → 409 not_cancellable (moving may exist in Poster)", async () => {
+    const res = await cancelAct({}, seller, storedAct({ status: "uncertain" }));
+    expect(res.body.error).toBe("not_cancellable");
+    expect(runtime.cancelActRow).not.toHaveBeenCalled();
+  });
+
+  it("posted / posting acts → 409 not_cancellable", async () => {
+    for (const status of ["posted", "posting"] as const) {
+      expect((await cancelAct({}, seller, storedAct({ status }))).body.error).toBe("not_cancellable");
+    }
+    expect(runtime.cancelActRow).not.toHaveBeenCalled();
+  });
+
+  it("another seller's act → 403; admin may cancel", async () => {
+    expect((await cancelAct({}, { ...seller, uid: "u2" }, storedAct())).status).toBe(403);
+    const admin: WriteoffActor = { uid: "a1", isAdmin: true, stores: seller.stores };
+    expect((await cancelAct({}, admin, storedAct())).status).toBe(200);
+    expect(runtime.cancelActRow).toHaveBeenLastCalledWith({}, storedAct().id, "a1");
+  });
+
+  it("store no longer available to the seller → 403", async () => {
+    expect((await cancelAct({}, seller, storedAct({ store_id: 99 }))).status).toBe(403);
+  });
+
+  it("retry claimed the act meanwhile (CAS lost) → 409 in_progress", async () => {
+    runtime.cancelActRow.mockResolvedValue(false);
+    expect((await cancelAct({}, seller, storedAct())).body.error).toBe("in_progress");
+  });
+
+  it("already cancelled → idempotent 200", async () => {
+    const res = await cancelAct({}, seller, storedAct({ status: "cancelled" }));
+    expect(res.status).toBe(200);
+    expect(runtime.cancelActRow).not.toHaveBeenCalled();
+  });
+
+  it("table missing → 503 not_installed", async () => {
+    runtime.cancelActRow.mockRejectedValue(new Error("not_installed"));
+    expect((await cancelAct({}, seller, storedAct())).status).toBe(503);
   });
 });

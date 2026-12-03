@@ -92,6 +92,22 @@ export async function claimAct(db: Db, act: ActRow, previous: ActStatus): Promis
   return Array.isArray(data) && data.length === 1;
 }
 
+/**
+ * Cancels a `failed` act (compare-and-set: only from `failed`, so it can never
+ * race a retry that already claimed the act). false = status changed meanwhile.
+ */
+export async function cancelActRow(db: Db, id: string, by: string): Promise<boolean> {
+  const now = new Date().toISOString();
+  const { data, error } = await db
+    .from(WRITEOFF_TABLE)
+    .update({ status: "cancelled", cancelled_at: now, cancelled_by: by, updated_at: now })
+    .eq("id", id)
+    .eq("status", "failed")
+    .select("id");
+  if (error) throw dbError(error, "db_update_failed");
+  return Array.isArray(data) && data.length === 1;
+}
+
 export async function updateAct(db: Db, id: string, patch: ActPatch): Promise<void> {
   const { error } = await db
     .from(WRITEOFF_TABLE)

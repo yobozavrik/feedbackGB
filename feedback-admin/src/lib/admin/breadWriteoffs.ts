@@ -4,7 +4,8 @@
  * hand in Poster.
  */
 
-export type BreadActStatus = "posting" | "posted" | "failed" | "uncertain";
+/** `cancelled` — a failed act the seller dropped; nothing exists in Poster. */
+export type BreadActStatus = "posting" | "posted" | "failed" | "uncertain" | "cancelled";
 
 export interface BreadActLine {
   product_id: number;
@@ -42,11 +43,17 @@ export interface BreadSummary {
   over_stock_acts: number;
   not_posted: number;
   dry_run_acts: number;
+  /** shown in the table, excluded from every other KPI */
+  cancelled_acts: number;
   products: Array<{ name: string; qty: number }>;
 }
 
-/** «Списано» counts only real posted acts; dry runs and unposted acts are shown but not summed. */
-export function summarizeBreadActs(rows: BreadActRow[]): BreadSummary {
+/**
+ * «Списано» counts only real posted acts; dry runs and unposted acts are shown
+ * but not summed. Cancelled acts are listed in the table only.
+ */
+export function summarizeBreadActs(all: BreadActRow[]): BreadSummary {
+  const rows = all.filter((r) => r.status !== "cancelled");
   const real = rows.filter((r) => r.status === "posted" && !r.dry_run);
   const products = new Map<string, number>();
   for (const r of real) for (const l of r.lines) products.set(l.name, (products.get(l.name) ?? 0) + l.num);
@@ -57,6 +64,7 @@ export function summarizeBreadActs(rows: BreadActRow[]): BreadSummary {
     over_stock_acts: rows.filter((r) => r.over_stock_count > 0).length,
     not_posted: rows.filter((r) => r.status === "failed" || r.status === "uncertain").length,
     dry_run_acts: rows.filter((r) => r.dry_run).length,
+    cancelled_acts: all.length - rows.length,
     products: [...products.entries()]
       .map(([name, qty]) => ({ name, qty }))
       .sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, "uk")),

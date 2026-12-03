@@ -30,7 +30,8 @@ vi.mock("@/lib/poster", async (orig) => ({
   getPosterToken: () => "tok",
 }));
 const submitAct = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/writeoffFlow", () => ({ submitAct, retryAct: vi.fn() }));
+const cancelAct = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/writeoffFlow", () => ({ submitAct, cancelAct, retryAct: vi.fn() }));
 vi.mock("@/lib/writeoffAccess", async (orig) => ({
   ...(await orig<typeof import("@/lib/writeoffAccess")>()),
   loadWriteoffActor: vi.fn(async () => ({ uid: "u1", isAdmin: false, stores: [{ id: 7, name: "Ц", kind: "home" }] })),
@@ -38,6 +39,7 @@ vi.mock("@/lib/writeoffAccess", async (orig) => ({
 
 import { POST } from "@/app/api/writeoff/route";
 import { GET as photoLink } from "@/app/api/r/writeoff/[id]/route";
+import { POST as cancelRoute } from "@/app/api/writeoff/[id]/cancel/route";
 import { middleware } from "@/middleware";
 import { NextRequest } from "next/server";
 
@@ -63,6 +65,8 @@ beforeEach(() => {
   state.signed = "https://storage.example/signed";
   submitAct.mockReset();
   submitAct.mockResolvedValue({ status: 200, body: { ok: true } });
+  cancelAct.mockReset();
+  cancelAct.mockResolvedValue({ status: 200, body: { ok: true, status: "cancelled" } });
 });
 
 describe("POST /api/writeoff", () => {
@@ -139,6 +143,31 @@ describe("GET /api/r/writeoff/<id>", () => {
     const html = await res.text();
     expect(html).toContain("Фото видалено");
     expect(html).toContain("3F9A12C0");
+  });
+});
+
+describe("POST /api/writeoff/<id>/cancel", () => {
+  const ID = "3f9a12c0-5b1e-4c7a-9d2e-000000000001";
+  const call = (id: string) => cancelRoute(new Request(`http://local/api/writeoff/${id}/cancel`, { method: "POST" }), { params: { id } });
+
+  it("no session → 401", async () => {
+    state.session = null;
+    expect((await call(ID)).status).toBe(401);
+    expect(cancelAct).not.toHaveBeenCalled();
+  });
+
+  it("bad id → 400; unknown act → 404", async () => {
+    expect((await call("nope")).status).toBe(400);
+    expect((await call(ID)).status).toBe(404);
+    expect(cancelAct).not.toHaveBeenCalled();
+  });
+
+  it("found → delegates to cancelAct and passes its status through", async () => {
+    state.row = { id: ID, store_id: 7, status: "failed", lines: [], created_by: "u1" };
+    cancelAct.mockResolvedValue({ status: 409, body: { error: "not_cancellable" } });
+    const res = await call(ID);
+    expect(res.status).toBe(409);
+    expect(cancelAct.mock.calls[0][2]).toMatchObject({ id: ID, status: "failed", store_id: 7 });
   });
 });
 

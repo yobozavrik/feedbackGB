@@ -13,7 +13,8 @@
  */
 import { isDefinitePosterRejection } from "./poster";
 
-export type ActStatus = "posting" | "posted" | "failed" | "uncertain";
+/** `cancelled` — a `failed` act dropped by its author/admin; never retried. */
+export type ActStatus = "posting" | "posted" | "failed" | "uncertain" | "cancelled";
 export type ActSource = "home_store" | "replacement_permission" | "admin";
 
 export interface ActLine {

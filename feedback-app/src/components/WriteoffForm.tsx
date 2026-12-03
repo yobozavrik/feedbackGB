@@ -53,6 +53,9 @@ interface Photo {
 type Step = "select" | "confirm" | "result";
 interface ActResult {
   kind: "success" | "error" | "checking";
+  /** stored act behind an error (server keeps it) and its status */
+  act_id?: string;
+  actStatus?: string;
   title?: string;
   text?: string;
   canRetry?: boolean;
@@ -119,6 +122,7 @@ const ERROR_TEXT: Record<string, { title: string; text: string; canRetry: boolea
     text: "Оновіть сторінку й оберіть позиції ще раз.",
     canRetry: false,
   },
+  cancelled: { title: "Акт скасовано", text: "Створіть новий акт.", canRetry: false },
   not_installed: {
     title: "Розділ ще не активовано",
     text: "Списання з фото запрацює після оновлення бази. Зверніться до адміністратора.",
@@ -179,6 +183,8 @@ export function WriteoffForm() {
   const [step, setStep] = useState<Step>("select");
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<ActResult | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const csidRef = useRef<string>(crypto.randomUUID());
   const sentRef = useRef(false); // csid already used for a request
   const cameraRef = useRef<HTMLInputElement>(null);
@@ -280,6 +286,7 @@ export function WriteoffForm() {
   const submit = useCallback(async () => {
     if (selected == null || !photo || chosen.length === 0 || submitting) return;
     setSubmitting(true);
+    setNotice(null);
     setStep("result");
     setResult({ kind: "checking", title: "Проводимо акт…", text: "Зберігаємо фото і створюємо переміщення в Poster." });
     sentRef.current = true;
@@ -326,17 +333,52 @@ export function WriteoffForm() {
         });
         return;
       }
-      setResult(errorView(String(b.error ?? "")));
+      setResult({
+        ...errorView(String(b.error ?? "")),
+        act_id: typeof b.act_id === "string" ? b.act_id : undefined,
+        actStatus: typeof b.status === "string" ? b.status : undefined,
+      });
     } finally {
       setSubmitting(false);
     }
   }, [selected, photo, chosen, submitting, total]);
+
+  /**
+   * «Скасувати й змінити»: a failed act (Poster rejected it) is cancelled on
+   * the server, the form keeps positions and photo and gets a NEW submission
+   * id, so the next «Підтвердити» is a different act.
+   */
+  const cancelAndEdit = useCallback(async () => {
+    if (!result?.act_id || cancelling) return;
+    setCancelling(true);
+    try {
+      const res = await fetch(`/api/writeoff/${result.act_id}/cancel`, { method: "POST" });
+      const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !body.ok) {
+        setResult((prev) =>
+          prev ? { ...prev, text: "Не вдалося скасувати акт. Спробуйте «Повторити» або перевірте «Мої акти»." } : prev,
+        );
+        return;
+      }
+      csidRef.current = crypto.randomUUID();
+      sentRef.current = false;
+      setResult(null);
+      setNotice("Попередній акт скасовано. Перевірте позиції й надішліть знову.");
+      setStep("select");
+      window.scrollTo({ top: 0 });
+    } catch {
+      setResult((prev) => (prev ? { ...prev, text: "Немає зв'язку. Акт не скасовано — спробуйте ще раз." } : prev));
+    } finally {
+      setCancelling(false);
+    }
+  }, [result, cancelling]);
 
   const resetForNew = useCallback(() => {
     setQty({});
     setPhoto(null);
     setPhotoError(null);
     setResult(null);
+    setNotice(null);
     csidRef.current = crypto.randomUUID();
     sentRef.current = false;
     setStep("select");
@@ -469,6 +511,16 @@ export function WriteoffForm() {
                     Повторити
                   </button>
                 ) : null}
+                {result.actStatus === "failed" && result.act_id ? (
+                  <button
+                    type="button"
+                    className="btn-ghost mt-2 !h-10 w-full"
+                    disabled={submitting || cancelling}
+                    onClick={() => void cancelAndEdit()}
+                  >
+                    {cancelling ? "Скасовуємо…" : "Скасувати й змінити позиції"}
+                  </button>
+                ) : null}
               </div>
             </div>
             <div className="flex gap-2.5">
@@ -572,6 +624,13 @@ export function WriteoffForm() {
   return (
     <div className="pb-[calc(var(--bottom-bar-h)+40px)]">
       {header}
+
+      {notice ? (
+        <div className="callout callout-info mb-3">
+          <InfoIcon size={18} className="callout-icon" />
+          <div className="flex-1">{notice}</div>
+        </div>
+      ) : null}
 
       {stores.length > 1 ? (
         <div className="mb-3 flex flex-wrap gap-2">

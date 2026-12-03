@@ -14,7 +14,7 @@ interface Act {
   act_id: string;
   act_code: string;
   store_name: string;
-  status: "posting" | "posted" | "failed" | "uncertain";
+  status: "posting" | "posted" | "failed" | "uncertain" | "cancelled";
   dry_run: boolean;
   moving_id: number | null;
   total_qty: number;
@@ -23,6 +23,8 @@ interface Act {
   photo_url: string | null;
   photo_deleted: boolean;
   can_retry: boolean;
+  /** only `failed` acts: nothing was written to Poster */
+  can_cancel: boolean;
   photo_missing: boolean;
   created_at: string;
 }
@@ -33,6 +35,13 @@ const RETRY_ERRORS: Record<string, string> = {
   check_failed: "Не вдалося перевірити Poster. Спробуйте за хвилину.",
   in_progress: "Акт уже обробляється.",
   photo_missing: "Фото не збереглося — створіть акт заново.",
+  forbidden: "Немає доступу до цього магазину.",
+  cancelled: "Акт скасовано.",
+};
+
+const CANCEL_ERRORS: Record<string, string> = {
+  not_cancellable: "Цей акт уже не можна скасувати — оновіть сторінку.",
+  in_progress: "Акт саме проводиться — спробуйте за хвилину.",
   forbidden: "Немає доступу до цього магазину.",
 };
 
@@ -66,6 +75,7 @@ function StatusPill({ act }: { act: Act }) {
   }
   if (act.status === "posting") return <span className="pill !px-2 !py-0.5 bg-brand-50 text-brand-600">Проводиться…</span>;
   if (act.status === "uncertain") return <span className="pill !px-2 !py-0.5 bg-warning-soft text-warning">Перевіряється</span>;
+  if (act.status === "cancelled") return <span className="pill !px-2 !py-0.5 bg-elev2 text-ink-500">Скасовано</span>;
   return <span className="pill !px-2 !py-0.5 bg-danger-soft text-danger">Не проведено</span>;
 }
 
@@ -75,6 +85,7 @@ export function WriteoffHistory() {
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [rowError, setRowError] = useState<Record<string, string>>({});
+  const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -104,6 +115,24 @@ export function WriteoffHistory() {
       if (!res.ok || !body.ok) {
         setRowError((prev) => ({ ...prev, [act.act_id]: RETRY_ERRORS[body.error ?? ""] ?? "Не вдалося провести акт." }));
       }
+      await load();
+    } catch {
+      setRowError((prev) => ({ ...prev, [act.act_id]: "Немає зв'язку. Спробуйте ще раз." }));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function cancel(act: Act) {
+    setBusy(act.act_id);
+    setRowError((prev) => ({ ...prev, [act.act_id]: "" }));
+    try {
+      const res = await fetch(`/api/writeoff/${act.act_id}/cancel`, { method: "POST" });
+      const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !body.ok) {
+        setRowError((prev) => ({ ...prev, [act.act_id]: CANCEL_ERRORS[body.error ?? ""] ?? "Не вдалося скасувати акт." }));
+      }
+      setConfirmCancel(null);
       await load();
     } catch {
       setRowError((prev) => ({ ...prev, [act.act_id]: "Немає зв'язку. Спробуйте ще раз." }));
@@ -175,20 +204,57 @@ export function WriteoffHistory() {
                   </span>
                 </button>
 
-                {act.can_retry ? (
-                  <div className="px-3 pb-3">
-                    <button
-                      type="button"
-                      className="btn-danger !h-10 w-full"
-                      disabled={busy === act.act_id}
-                      onClick={() => void retry(act)}
-                    >
-                      {busy === act.act_id ? "Проводимо…" : "Повторити"}
-                    </button>
+                {confirmCancel === act.act_id ? (
+                  <div className="mx-3 mb-3 rounded-app bg-elev2 p-3">
+                    <p className="text-[13px] text-ink-900">
+                      <b>Скасувати акт?</b> У Poster його немає — нічого не спишеться. Якщо хліб треба списати,
+                      створіть новий акт.
+                    </p>
+                    <div className="mt-2.5 flex gap-2">
+                      <button
+                        type="button"
+                        className="btn-ghost !h-10 flex-1"
+                        disabled={busy === act.act_id}
+                        onClick={() => setConfirmCancel(null)}
+                      >
+                        Ні
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-danger !h-10 flex-1"
+                        disabled={busy === act.act_id}
+                        onClick={() => void cancel(act)}
+                      >
+                        {busy === act.act_id ? "Скасовуємо…" : "Так, скасувати"}
+                      </button>
+                    </div>
+                  </div>
+                ) : act.can_retry || act.can_cancel ? (
+                  <div className="flex gap-2 px-3 pb-3">
+                    {act.can_retry ? (
+                      <button
+                        type="button"
+                        className="btn-danger !h-10 flex-1"
+                        disabled={busy === act.act_id}
+                        onClick={() => void retry(act)}
+                      >
+                        {busy === act.act_id ? "Проводимо…" : "Повторити"}
+                      </button>
+                    ) : null}
+                    {act.can_cancel ? (
+                      <button
+                        type="button"
+                        className="btn-ghost !h-10 flex-1"
+                        disabled={busy === act.act_id}
+                        onClick={() => setConfirmCancel(act.act_id)}
+                      >
+                        Скасувати
+                      </button>
+                    ) : null}
                   </div>
                 ) : null}
                 {act.photo_missing ? (
-                  <p className="px-3 pb-3 text-meta text-danger">Фото не збереглося — створіть акт заново.</p>
+                  <p className="px-3 pb-3 text-meta text-danger">Фото не збереглося — скасуйте цей акт і створіть новий.</p>
                 ) : null}
                 {rowError[act.act_id] ? (
                   <p className="px-3 pb-3 text-meta text-danger">{rowError[act.act_id]}</p>

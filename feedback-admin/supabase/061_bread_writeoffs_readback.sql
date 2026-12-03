@@ -1,5 +1,5 @@
 -- Read-only gate after installing 061_bread_writeoffs.sql.
--- Expected: table with RLS on, 4 statuses in the check, private 2 MB bucket.
+-- Expected: table with RLS on, 5 statuses in the check (incl. cancelled), private 2 MB bucket.
 select c.relname, c.relrowsecurity
 from pg_class c join pg_namespace n on n.oid = c.relnamespace
 where n.nspname = 'feedbackgb' and c.relname = 'bread_writeoffs';
