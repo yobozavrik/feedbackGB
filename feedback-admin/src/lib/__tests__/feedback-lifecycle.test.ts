@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signSession } from "../session";
 
+// requireAdminSession re-reads role/is_active from feedbackgb.users. Stub
+// that lookup with an active account mirroring the signed test cookie, so
+// the routes' own users-table mocks stay untouched.
+vi.mock("@/lib/adminAccount", async () =>
+  (await import("./helpers/mockAccountAccess")).adminAccountMock());
+
 declare global {
   var __mockCookie: string | undefined;
 }
