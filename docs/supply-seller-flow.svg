@@ -1,0 +1,207 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="1020" viewBox="0 0 1320 1020" font-family="'Segoe UI', Roboto, Arial, sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#6b5b8a"/></marker>
+    <marker id="arrW" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#b4700f"/></marker>
+    <marker id="arrG" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#2f7d4f"/></marker>
+    <style>
+      .lane{fill:#f7f5fb;stroke:#e6def0;rx:12;}
+      .laneT{font-size:12px;font-weight:800;fill:#8a5cf6;letter-spacing:.5px;}
+      .n{fill:#ffffff;stroke:#cdbfe6;stroke-width:1.5;rx:11;}
+      .nt{font-size:12.5px;font-weight:700;fill:#2a2030;}
+      .ns{font-size:10.5px;fill:#6b6478;}
+      .num{fill:#8a5cf6;}
+      .numT{font-size:11px;font-weight:800;fill:#fff;}
+      .dec{fill:#eef4ff;stroke:#b9ccee;rx:10;}
+      .decT{font-size:11px;font-weight:700;fill:#24456e;}
+      .off{fill:#fff6e6;stroke:#f0cd8a;rx:10;}
+      .offT{font-size:11px;font-weight:700;fill:#8a5a10;}
+      .ok{fill:#e9f7ee;stroke:#aedcc0;rx:11;}
+      .okT{font-size:12px;font-weight:800;fill:#226844;}
+      .diamond{fill:#fdf0f3;stroke:#eec2cd;}
+      .dmT{font-size:11px;font-weight:700;fill:#9a3550;}
+      .lbl{font-size:10.5px;font-weight:700;fill:#6b5b8a;}
+      .edge{stroke:#6b5b8a;stroke-width:1.6;fill:none;}
+      .edgeW{stroke:#b4700f;stroke-width:1.6;fill:none;stroke-dasharray:5 3;}
+      .edgeG{stroke:#2f7d4f;stroke-width:1.6;fill:none;}
+      .cap{font-size:11px;fill:#8a8a97;}
+    </style>
+  </defs>
+
+  <rect width="1320" height="1020" fill="#ffffff"/>
+  <text x="34" y="36" font-size="21" font-weight="800" fill="#2a2030">Маршрут продавця: «Постачання» — накладна → акт → Poster</text>
+  <text x="34" y="58" class="cap">Позиції — з ІНГРЕДІЄНТІВ (type 1). feature/seller-stock-and-supply · 2026-11-30</text>
+
+  <!-- ===================== LANE 1: SELLER ===================== -->
+  <rect class="lane" x="24" y="76" width="1272" height="286"/>
+  <text x="38" y="96" class="laneT">ПРОДАВЕЦЬ · MINI APP</text>
+
+  <!-- step nodes row -->
+  <g>
+    <!-- 1 -->
+    <rect class="n" x="40" y="108" width="150" height="56"/>
+    <circle class="num" cx="56" cy="124" r="9"/><text x="56" y="128" text-anchor="middle" class="numT">1</text>
+    <text x="72" y="128" class="nt">Постачання</text><text x="52" y="150" class="ns">Продукція магазину →</text>
+    <!-- 2 -->
+    <rect class="n" x="212" y="108" width="150" height="56"/>
+    <circle class="num" cx="228" cy="124" r="9"/><text x="228" y="128" text-anchor="middle" class="numT">2</text>
+    <text x="244" y="128" class="nt">Нова накладна</text><text x="224" y="150" class="ns">або відкрити чернетку</text>
+    <!-- 3 -->
+    <rect class="n" x="384" y="108" width="150" height="56"/>
+    <circle class="num" cx="400" cy="124" r="9"/><text x="400" y="128" text-anchor="middle" class="numT">3</text>
+    <text x="416" y="128" class="nt">Обрати магазин</text><text x="396" y="150" class="ns">домашній / заміна</text>
+    <!-- 4 -->
+    <rect class="n" x="556" y="108" width="150" height="56"/>
+    <circle class="num" cx="572" cy="124" r="9"/><text x="572" y="128" text-anchor="middle" class="numT">4</text>
+    <text x="588" y="128" class="nt">📷 Фото накладної</text><text x="568" y="150" class="ns">1..N · стиснення</text>
+    <!-- 5 -->
+    <rect class="n" x="728" y="108" width="162" height="56"/>
+    <circle class="num" cx="744" cy="124" r="9"/><text x="744" y="128" text-anchor="middle" class="numT">5</text>
+    <text x="760" y="128" class="nt">➕ Додати позицію</text><text x="740" y="150" class="ns">повторювати для кожної</text>
+    <!-- 6 -->
+    <rect class="n" x="912" y="108" width="162" height="56"/>
+    <circle class="num" cx="928" cy="124" r="9"/><text x="928" y="128" text-anchor="middle" class="numT">6</text>
+    <text x="944" y="128" class="nt">Постачальник</text><text x="924" y="150" class="ns">пошук у довіднику</text>
+    <!-- 7 -->
+    <rect class="n" x="1096" y="108" width="180" height="56"/>
+    <circle class="num" cx="1112" cy="124" r="9"/><text x="1112" y="128" text-anchor="middle" class="numT">7</text>
+    <text x="1128" y="128" class="nt">Дата → Надіслати</text><text x="1108" y="150" class="ns">валідація клієнта</text>
+  </g>
+  <!-- arrows row1 -->
+  <path class="edge" marker-end="url(#arr)" d="M190,136 H210"/>
+  <path class="edge" marker-end="url(#arr)" d="M362,136 H382"/>
+  <path class="edge" marker-end="url(#arr)" d="M534,136 H554"/>
+  <path class="edge" marker-end="url(#arr)" d="M706,136 H726"/>
+  <path class="edge" marker-end="url(#arr)" d="M890,136 H910"/>
+  <path class="edge" marker-end="url(#arr)" d="M1074,136 H1094"/>
+
+  <!-- detail: ingredient pick under 5 -->
+  <rect class="dec" x="700" y="188" width="220" height="86"/>
+  <text x="712" y="206" class="decT">Пошук інгредієнта</text>
+  <text x="712" y="224" class="ns">• за назвою («борош…»)</text>
+  <text x="712" y="240" class="ns">• за штрих-кодом</text>
+  <text x="712" y="256" class="ns">• menu.getIngredients → v_ingredients</text>
+  <path class="edge" marker-end="url(#arr)" d="M800,164 V186"/>
+
+  <!-- detail: qty+unit -->
+  <rect class="dec" x="700" y="286" width="220" height="64"/>
+  <text x="712" y="304" class="decT">Кількість + одиниця + сума</text>
+  <text x="712" y="320" class="ns">kg/l=дроб, p=ціле; г→кг (÷1000)</text>
+  <text x="712" y="336" class="ns">num у базовій одиниці інгредієнта</text>
+  <path class="edge" marker-end="url(#arr)" d="M810,274 V284"/>
+
+  <!-- detail: supplier -->
+  <rect class="dec" x="930" y="188" width="200" height="64"/>
+  <text x="942" y="206" class="decT">Пошук постачальника</text>
+  <text x="942" y="222" class="ns">storage.getSuppliers →</text>
+  <text x="942" y="238" class="ns">suppliers_cache (за назвою)</text>
+  <path class="edge" marker-end="url(#arr)" d="M993,164 V186"/>
+
+  <!-- ===================== DECISION online? ===================== -->
+  <g>
+    <path class="diamond" d="M1186,300 l46,28 l-46,28 l-46,-28 Z"/>
+    <text x="1186" y="332" text-anchor="middle" class="dmT">Онлайн?</text>
+  </g>
+  <path class="edge" marker-end="url(#arr)" d="M1186,164 V298"/>
+
+  <!-- ===================== LANE 2: SERVER / OFFLINE ===================== -->
+  <rect class="lane" x="24" y="384" width="1272" height="196"/>
+  <text x="38" y="404" class="laneT">СЕРВЕР · БД (feedbackgb) · OFFLINE-ЧЕРГА</text>
+
+  <!-- offline branch (left) -->
+  <rect class="off" x="40" y="420" width="220" height="70"/>
+  <text x="52" y="440" class="offT">Черга offline (IndexedDB)</text>
+  <text x="52" y="458" class="ns">чернетка + фото-blob, свій</text>
+  <text x="52" y="474" class="ns">client_submission_id (ідемпотентність)</text>
+  <text x="150" y="508" text-anchor="middle" class="offT">⟳ авто-синхронізація при мережі</text>
+  <path class="edgeW" marker-end="url(#arrW)" d="M1140,328 C700,360 360,360 160,418"/>
+  <text x="360" y="352" class="offT">ні →</text>
+  <path class="edgeW" marker-end="url(#arrW)" d="M260,470 C420,470 470,470 560,470"/>
+
+  <!-- submit -->
+  <rect class="n" x="560" y="430" width="210" height="64"/>
+  <text x="572" y="452" class="nt">POST /api/supply</text>
+  <text x="572" y="470" class="ns">submit_supply() · idempotent</text>
+  <text x="572" y="486" class="ns">валідація прав/даних на сервері</text>
+  <path class="edge" marker-end="url(#arr)" d="M1210,336 C1240,380 980,420 772,452"/>
+  <text x="1020" y="398" class="lbl">так ↓</text>
+
+  <!-- status submitted -->
+  <rect class="n" x="820" y="430" width="200" height="64"/>
+  <text x="832" y="452" class="nt">Статус: На перевірці</text>
+  <text x="832" y="470" class="ns">supplies(submitted)</text>
+  <text x="832" y="486" class="ns">лог → supply_events</text>
+  <path class="edge" marker-end="url(#arr)" d="M770,462 H818"/>
+
+  <!-- ===================== LANE 3: ADMIN ===================== -->
+  <rect class="lane" x="24" y="602" width="620" height="190"/>
+  <text x="38" y="622" class="laneT">АДМІН · ADMIN PANEL</text>
+
+  <rect class="n" x="40" y="640" width="200" height="72"/>
+  <text x="52" y="662" class="nt">Ревʼю акту</text>
+  <text x="52" y="680" class="ns">фото ↔ позиції, суми,</text>
+  <text x="52" y="696" class="ns">магазин/постачальник</text>
+  <path class="edge" marker-end="url(#arr)" d="M900,494 C900,560 300,560 140,638"/>
+
+  <g>
+    <path class="diamond" d="M330,676 l44,24 l-44,24 l-44,-24 Z"/>
+    <text x="330" y="704" text-anchor="middle" class="dmT">Рішення</text>
+  </g>
+  <path class="edge" marker-end="url(#arr)" d="M240,676 H286"/>
+
+  <rect class="off" x="404" y="640" width="220" height="50"/>
+  <text x="416" y="660" class="offT">↩ Повернути</text>
+  <text x="416" y="678" class="ns">needs_correction + нотатка → revision+1</text>
+  <path class="edgeW" marker-end="url(#arrW)" d="M360,688 C385,700 390,665 402,662"/>
+  <path class="edgeW" marker-end="url(#arrW)" d="M514,640 C514,560 760,540 915,494"/>
+  <text x="640" y="556" class="offT">на виправлення продавцю ↑</text>
+
+  <rect class="ok" x="404" y="706" width="220" height="44"/>
+  <text x="416" y="733" class="okT">✓ Підтвердити (verified)</text>
+  <path class="edgeG" marker-end="url(#arrG)" d="M352,712 C372,724 384,728 402,728"/>
+
+  <!-- ===================== LANE 4: WORKER / POSTER ===================== -->
+  <rect class="lane" x="664" y="602" width="632" height="190"/>
+  <text x="678" y="622" class="laneT">WORKER → POSTER</text>
+
+  <rect class="n" x="680" y="640" width="190" height="72"/>
+  <text x="692" y="662" class="nt">Черга supply_poster_jobs</text>
+  <text x="692" y="680" class="ns">claim FOR UPDATE SKIP LOCKED</text>
+  <text x="692" y="696" class="ns">без подвійного взяття задачі</text>
+  <path class="edgeG" marker-end="url(#arrG)" d="M624,728 C650,728 660,700 678,692"/>
+
+  <rect class="n" x="896" y="640" width="190" height="72"/>
+  <text x="908" y="662" class="nt">storage.createSupply</text>
+  <text x="908" y="680" class="ns">ingredient[]{id,type:1,num,sum}</text>
+  <text x="908" y="696" class="ns">→ response = supply_id</text>
+  <path class="edgeG" marker-end="url(#arrG)" d="M870,676 H894"/>
+
+  <g>
+    <path class="diamond" d="M1170,664 l40,24 l-40,24 l-40,-24 Z"/>
+    <text x="1170" y="692" text-anchor="middle" class="dmT">uncertain?</text>
+  </g>
+  <path class="edgeG" marker-end="url(#arrG)" d="M1086,676 H1130"/>
+
+  <rect class="off" x="1096" y="724" width="200" height="44"/>
+  <text x="1108" y="744" class="offT">getSupplies — анти-дубль</text>
+  <text x="1108" y="760" class="ns">знайшли → прив'язка; ні → повтор backoff</text>
+  <path class="edgeW" marker-end="url(#arrW)" d="M1170,688 V722"/>
+
+  <rect class="ok" x="900" y="740" width="150" height="40"/>
+  <text x="975" y="765" text-anchor="middle" class="okT">Проведено · supply_id</text>
+  <path class="edgeG" marker-end="url(#arrG)" d="M1150,676 C1120,740 1080,760 1052,760"/>
+
+  <!-- ===================== LEGEND ===================== -->
+  <g transform="translate(34,812)">
+    <text x="0" y="0" font-size="12" font-weight="800" fill="#2a2030">Легенда та гарантії</text>
+    <rect class="dec" x="0" y="12" width="14" height="14"/><text x="22" y="24" class="cap">деталь кроку (пошук/одиниці)</text>
+    <rect class="off" x="230" y="12" width="14" height="14"/><text x="252" y="24" class="cap">offline / повернення / ретраї</text>
+    <rect class="ok" x="470" y="12" width="14" height="14"/><text x="492" y="24" class="cap">успішний стан</text>
+    <path class="diamond" d="M700,19 l12,8 l-12,8 l-12,-8 Z"/><text x="720" y="24" class="cap">рішення / розгалуження</text>
+
+    <text x="0" y="52" class="cap">• Ідемпотентність: один client_submission_id → один акт (повтор тапу/синхрону не дублює).</text>
+    <text x="0" y="70" class="cap">• Конкурентність: черга задач claim SKIP LOCKED + locked_until — паралельні воркери не беруть задачу двічі.</text>
+    <text x="0" y="88" class="cap">• Анти-дубль Poster: при uncertain — звірка getSupplies перед повтором createSupply.</text>
+    <text x="0" y="106" class="cap">• Запис у Poster — лише після verified; склад зачислення = склад магазину (spot→storage); помилки без токена, усі переходи в supply_events.</text>
+    <text x="0" y="124" class="cap">• Одиниці: num завжди в базовій одиниці інгредієнта (kg/l/p); ввід у г/мл конвертується (÷1000), вихідний ввід зберігається для аудиту.</text>
+  </g>
+</svg>

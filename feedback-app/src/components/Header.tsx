@@ -4,7 +4,8 @@ import { ChevronLeftIcon, InboxIcon } from "@/components/icons";
 
 interface HeaderProps {
   subtitle?: string;
-  back?: { href: string; label: string };
+  /** `onClick` turns the back link into an in-page step back (no navigation). */
+  back?: { href: string; label: string; onClick?: () => void };
 }
 
 /**
@@ -18,7 +19,16 @@ interface HeaderProps {
 export function Header({ subtitle, back }: HeaderProps) {
   return (
     <header className="sticky top-0 z-10 -mx-[clamp(12px,4vw,20px)] mb-5 border-b border-ink-300/20 bg-bg/95 px-[clamp(12px,4vw,20px)] pb-3 pt-2 backdrop-blur-md">
-      {back ? (
+      {back?.onClick ? (
+        <button
+          type="button"
+          onClick={back.onClick}
+          className="mb-1 inline-flex min-h-[44px] items-center gap-1 rounded-full pr-2 text-[14px] font-semibold text-brand-600 -ml-1 pl-1 hover:bg-elev2"
+        >
+          <ChevronLeftIcon size={18} />
+          {back.label}
+        </button>
+      ) : back ? (
         <Link
           href={back.href}
           className="mb-1 inline-flex min-h-[44px] items-center gap-1 rounded-full pr-2 text-[14px] font-semibold text-brand-600 -ml-1 pl-1 hover:bg-elev2"

@@ -1,27 +1,14 @@
 import type { Metadata, Viewport } from "next";
-import { Manrope, Onest } from "next/font/google";
+// Self-hosted fonts (variable, all subsets incl. Cyrillic) — no build/runtime
+// dependency on Google Fonts. See globals.css :root for --font-sans/--font-display.
+import "@fontsource-variable/onest";
+import "@fontsource-variable/manrope";
 import Script from "next/script";
 import { Suspense } from "react";
 import "@/styles/globals.css";
 import { PostHogProvider } from "@/components/PostHogProvider";
 import { InteractionTracker } from "@/components/InteractionTracker";
 import { ClientErrorReporter } from "@/components/ClientErrorReporter";
-
-// T3: Onest reads better at small sizes in Cyrillic (taller x-height, more
-// open "а/е/с", distinct "і/ї/й") than Inter, which this replaces.
-const onest = Onest({
-  subsets: ["latin", "cyrillic", "cyrillic-ext"],
-  weight: ["400", "500", "600"],
-  variable: "--font-sans",
-  display: "swap",
-});
-
-const manrope = Manrope({
-  subsets: ["latin", "cyrillic"],
-  weight: ["500", "600", "700"],
-  variable: "--font-display",
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   title: "Галя слухає — фідбек",
@@ -50,7 +37,6 @@ export default function RootLayout({
   return (
     <html
       lang="uk"
-      className={`${onest.variable} ${manrope.variable}`}
       suppressHydrationWarning
     >
       <head>

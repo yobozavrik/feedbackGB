@@ -43,12 +43,15 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith("/api/auth/") ||
     pathname.startsWith("/api/telemetry/") ||
     pathname.startsWith("/api/cron/") ||
+    pathname.startsWith("/api/r/") ||
     pathname.startsWith("/_next") ||
     pathname === "/favicon.ico" ||
     pathname.startsWith("/icons/")
   ) {
     // /api/cron/* protects itself via CRON_SECRET; we bypass session here so
     // Vercel Cron's authenticated calls aren't rejected as anonymous.
+    // /api/r/* are capability links (random UUID + per-IP rate limit) opened
+    // from Telegram and from Poster comments by people without an app session.
     logRequest("http.request.decision", req, id, "bypass_auth");
     return continueWithRequestId(req, id);
   }

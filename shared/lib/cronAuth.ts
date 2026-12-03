@@ -51,3 +51,28 @@ export function checkCronAuth(req: Request): CronAuthResult {
 
   return { ok: true };
 }
+
+/**
+ * Same check as `checkCronAuth`, but accepts any of several secrets. Used by
+ * endpoints called by an external scheduler (e.g. cron-job.org for the 15:00
+ * stock snapshot): they get a dedicated secret so a leak on the third-party
+ * side cannot trigger the other cron jobs. Unset secrets are ignored; every
+ * configured one is compared (constant-time) so timing does not reveal which
+ * matched. Fails closed in production when none is configured.
+ */
+export function checkCronAuthAny(req: Request, secrets: (string | undefined)[]): CronAuthResult {
+  const configured = secrets.filter((s): s is string => typeof s === "string" && s.length > 0);
+  if (configured.length === 0) {
+    if (process.env.NODE_ENV === "production") {
+      return { ok: false, status: 503, error: "cron_secret_not_configured" };
+    }
+    return { ok: true };
+  }
+  const authHeader = req.headers.get("authorization") ?? "";
+  const provided = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+  let match = false;
+  for (const secret of configured) {
+    if (timingSafeEqualStrings(provided, secret)) match = true;
+  }
+  return match ? { ok: true } : { ok: false, status: 401, error: "unauthenticated" };
+}

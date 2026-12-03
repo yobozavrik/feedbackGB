@@ -18,6 +18,7 @@ import {
   CoffeeOutlined,
   ApiOutlined,
   DeploymentUnitOutlined,
+  DeleteOutlined,
 } from "@ant-design/icons";
 import type { ProLayoutProps } from "@ant-design/pro-components";
 import { createElement } from "react";
@@ -36,6 +37,7 @@ import { utilityReadingsEnabled } from "@/lib/admin/utilityFeature";
  *   /admin            — Огляд (KPI + heatmap + стрічка фідбеку ProTable)
  *   /admin/tasks      — Мої завдання (призначені мені фідбеки)
  *   /admin/photo-report — Фотозвіт
+ *   /admin/bread-writeoffs — Списання хліба (акти з фото, лише перегляд)
  *   /admin/stores     — Магазини (список з метриками + Drawer-деталь)
  *   /admin/network/schedules — Графіки роботи магазинів
  *   /admin/network/absences — Графік відсутностей продавчинь
@@ -70,6 +72,7 @@ const adminGroups: AdminGroupDef[] = [
       { path: "/admin/tasks", name: "Мої завдання", icon: createElement(InboxOutlined) },
       { path: "/admin/calendar", name: "Календар", icon: createElement(CalendarOutlined) },
       { path: "/admin/photo-report", name: "Фотозвіт", icon: createElement(CameraOutlined) },
+      { path: "/admin/bread-writeoffs", name: "Списання хліба", icon: createElement(DeleteOutlined) },
       ...(utilityReadingsEnabled()
         ? [{ path: "/admin/utility-readings", name: "Показники", icon: createElement(BulbOutlined) }]
         : []),
@@ -171,6 +174,7 @@ export const adminBreadcrumbNames: Record<string, string> = {
   "/admin/technologist/food-cost": "Фудкост",
   "/admin/technologist/production-technology": "Технологія виробництва",
   "/admin/photo-report": "Фотозвіт",
+  "/admin/bread-writeoffs": "Списання хліба",
   "/admin/utility-readings": "Показники",
   "/admin/settings": "Налаштування",
 };

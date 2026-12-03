@@ -204,7 +204,8 @@ export function PhotoInput({
   );
 }
 
-async function compressImage(
+/** Canvas-compresses one camera/gallery file to a data URL under `maxOutputBytes`. */
+export async function compressImage(
   file: File,
   maxOutputBytes: number,
   maxDimension: number,

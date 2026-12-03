@@ -44,6 +44,10 @@
     {
       "path": "/api/cron/utility-cleanup",
       "schedule": "15 2 * * *"
+    },
+    {
+      "path": "/api/cron/bread-writeoff-maintenance",
+      "schedule": "35 2 * * *"
     }
   ]
 }

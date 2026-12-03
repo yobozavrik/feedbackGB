@@ -1,0 +1,249 @@
+/**
+ * Request-level flow for bread write-off acts: new submission and retry.
+ * Routes stay thin; this module glues access, catalog, DB and the engine.
+ */
+import { randomUUID } from "node:crypto";
+import { resolveStorageId } from "./stock";
+import {
+  BREAD_WRITEOFF_STORAGE_ID,
+  getWriteoffCatalog,
+  loadLeftoverMap,
+  writeoffCatalogMap,
+} from "./writeoff";
+import {
+  actCodeFor,
+  computeLines,
+  kyivMovingDate,
+  photoPathFor,
+  processAct,
+  type ActRow,
+  type ActStatus,
+  type ProcessResult,
+} from "./writeoffService";
+import {
+  buildWriteoffDeps,
+  cancelActRow,
+  claimAct,
+  findActBy,
+  insertAct,
+  updateAct,
+  uploadActPhoto,
+} from "./writeoffRuntime";
+import { actSourceFor, type ParsedSubmission, type WriteoffActor } from "./writeoffAccess";
+
+type Db = any;
+
+export interface FlowResult {
+  status: number;
+  body: Record<string, unknown>;
+}
+
+function fail(status: number, error: string, extra: Record<string, unknown> = {}): FlowResult {
+  return { status, body: { error, ...extra } };
+}
+
+/** Client-facing view of an act (no storage paths, no internal ids). */
+export function actPayload(act: ActRow, result?: ProcessResult): Record<string, unknown> {
+  const status = result?.status ?? act.status;
+  return {
+    act_id: act.id,
+    act_code: act.act_code,
+    status,
+    moving_id: result ? result.moving_id : act.poster_moving_id,
+    dry_run: result ? result.dry_run : act.dry_run,
+    telegram: result?.telegram ?? (act.tg_notified_at ? "sent" : "skipped"),
+    total_qty: act.total_qty,
+    positions: act.lines.length,
+    over_stock_count: act.over_stock_count,
+    created_at: act.created_at,
+  };
+}
+
+function resultToFlow(act: ActRow, result: ProcessResult): FlowResult {
+  if (result.status === "posted") return { status: 200, body: { ok: true, ...actPayload(act, result) } };
+  // failed = Poster said no (retry safe); uncertain = outcome unknown (retry looks it up first)
+  return { status: 502, body: { ok: false, error: result.error ?? "poster_unavailable", ...actPayload(act, result) } };
+}
+
+function mapThrown(err: unknown): FlowResult {
+  const code = err instanceof Error ? err.message : "";
+  if (code === "not_installed") return fail(503, "not_installed");
+  return fail(500, "db_error");
+}
+
+/**
+ * Retry of an existing act (same client_submission_id, or «Повторити» from
+ * «Мої акти»). `photo` re-uploads the picture to the same path — used when the
+ * client resends the whole form.
+ */
+export async function retryAct(
+  db: Db,
+  token: string,
+  actor: WriteoffActor,
+  act: ActRow,
+  photo?: { bytes: Uint8Array; mime: string },
+): Promise<FlowResult> {
+  try {
+    if (act.created_by !== actor.uid && !actor.isAdmin) return fail(403, "forbidden");
+    const store = actor.stores.find((s) => s.id === act.store_id);
+    if (!store) return fail(403, "forbidden");
+
+    if (act.status === "posted") return { status: 200, body: { ok: true, duplicate: true, ...actPayload(act) } };
+    if (act.status === "posting") return fail(409, "in_progress", actPayload(act));
+    if (act.status === "cancelled") return fail(409, "cancelled", actPayload(act));
+
+    const previous = act.status as ActStatus;
+    // The picture never reached storage on the first attempt: re-upload it now
+    // (same path) or refuse — Poster must never get an act without its photo.
+    const needsPhoto = act.last_error === "photo_upload_failed";
+    if (needsPhoto && (!photo || photo.mime !== act.photo_mime)) {
+      return fail(409, "photo_missing", actPayload(act));
+    }
+    if (!(await claimAct(db, act, previous))) return fail(409, "in_progress", actPayload(act));
+
+    if (needsPhoto && photo && !(await uploadActPhoto(db, act.photo_path, photo.bytes, photo.mime))) {
+      await updateAct(db, act.id, { status: previous, last_error: "photo_upload_failed" });
+      return fail(503, "photo_storage_failed", actPayload(act));
+    }
+
+    const deps = buildWriteoffDeps(db, token, store.name);
+    const claimed: ActRow = { ...act, status: "posting", attempts: act.attempts + 1 };
+    const result = await processAct(claimed, previous, deps, photo?.mime === act.photo_mime ? photo.bytes : undefined);
+    return resultToFlow(claimed, result);
+  } catch (err) {
+    return mapThrown(err);
+  }
+}
+
+/**
+ * «Скасувати» a failed act: Poster rejected it (or the photo never got stored),
+ * so no moving exists and dropping it is safe. `uncertain` acts are refused —
+ * their moving may exist in Poster; they must be retried (looked up) instead.
+ */
+export async function cancelAct(db: Db, actor: WriteoffActor, act: ActRow): Promise<FlowResult> {
+  try {
+    if (act.created_by !== actor.uid && !actor.isAdmin) return fail(403, "forbidden");
+    if (!actor.stores.some((s) => s.id === act.store_id)) return fail(403, "forbidden");
+    if (act.status === "cancelled") return { status: 200, body: { ok: true, ...actPayload(act) } };
+    if (act.status !== "failed") return fail(409, "not_cancellable", actPayload(act));
+    if (!(await cancelActRow(db, act.id, actor.uid))) return fail(409, "in_progress", actPayload(act));
+    return { status: 200, body: { ok: true, ...actPayload({ ...act, status: "cancelled" }) } };
+  } catch (err) {
+    return mapThrown(err);
+  }
+}
+
+function insertRowOf(act: ActRow): Parameters<typeof insertAct>[1] {
+  return {
+    id: act.id,
+    act_code: act.act_code,
+    store_id: act.store_id,
+    from_storage_id: act.from_storage_id,
+    to_storage_id: act.to_storage_id,
+    created_by: act.created_by,
+    source: act.source,
+    client_submission_id: act.client_submission_id,
+    status: act.status,
+    dry_run: act.dry_run,
+    moving_date: act.moving_date,
+    lines: act.lines,
+    total_qty: act.total_qty,
+    over_stock_count: act.over_stock_count,
+    photo_path: act.photo_path,
+    photo_mime: act.photo_mime,
+    tg_attempts: act.tg_attempts,
+    attempts: act.attempts,
+  };
+}
+
+/** New act: catalog check → leftovers → insert → photo → Poster → Telegram. */
+export async function submitAct(
+  db: Db,
+  token: string,
+  actor: WriteoffActor,
+  sub: ParsedSubmission,
+  now = new Date(),
+): Promise<FlowResult> {
+  try {
+    const source = actSourceFor(actor, sub.storeId);
+    if (!source) return fail(403, "forbidden");
+    const store = actor.stores.find((s) => s.id === sub.storeId)!;
+
+    const existing = await findActBy(db, "client_submission_id", sub.csid);
+    if (existing) return retryAct(db, token, actor, existing, sub.photo);
+
+    let catalog;
+    try {
+      catalog = writeoffCatalogMap(await getWriteoffCatalog(token));
+    } catch {
+      return fail(502, "poster_unavailable");
+    }
+    let fromStorage: number | null;
+    try {
+      fromStorage = await resolveStorageId(sub.storeId, token);
+    } catch {
+      return fail(502, "poster_unavailable");
+    }
+    if (fromStorage == null) return fail(409, "storage_unmapped");
+
+    let leftovers: Map<number, number> | null = null;
+    try {
+      leftovers = await loadLeftoverMap(fromStorage, token);
+    } catch {
+      leftovers = null; // shown as «залишок невідомий»; never blocks the act
+    }
+
+    const computed = computeLines(sub.items, catalog, leftovers);
+    if ("error" in computed) return fail(422, computed.error);
+    const lines = computed.lines;
+
+    const id = randomUUID();
+    const movingDate = kyivMovingDate(now);
+    const act: ActRow = {
+      id,
+      act_code: actCodeFor(id),
+      store_id: sub.storeId,
+      from_storage_id: fromStorage,
+      to_storage_id: BREAD_WRITEOFF_STORAGE_ID,
+      created_by: actor.uid,
+      source,
+      client_submission_id: sub.csid,
+      status: "posting",
+      dry_run: false,
+      moving_date: movingDate,
+      poster_moving_id: null,
+      lines,
+      total_qty: lines.reduce((acc, l) => acc + l.num, 0),
+      over_stock_count: lines.filter((l) => l.over_stock).length,
+      photo_path: photoPathFor(sub.storeId, movingDate, id, sub.photo.mime),
+      photo_mime: sub.photo.mime,
+      photo_deleted_at: null,
+      tg_message_id: null,
+      tg_notified_at: null,
+      tg_attempts: 0,
+      attempts: 1,
+      last_error: null,
+      created_at: now.toISOString(),
+      posted_at: null,
+    };
+
+    const inserted = await insertAct(db, insertRowOf(act));
+    if (inserted === "duplicate") {
+      // Parallel request with the same id won the race.
+      const winner = await findActBy(db, "client_submission_id", sub.csid);
+      return winner ? fail(409, "in_progress", actPayload(winner)) : fail(409, "in_progress");
+    }
+
+    // The photo is stored BEFORE Poster: no moving ever exists without it.
+    if (!(await uploadActPhoto(db, act.photo_path, sub.photo.bytes, sub.photo.mime))) {
+      await updateAct(db, act.id, { status: "failed", last_error: "photo_upload_failed" });
+      return fail(503, "photo_storage_failed", actPayload({ ...act, status: "failed" }));
+    }
+
+    const deps = buildWriteoffDeps(db, token, store.name);
+    const result = await processAct(act, "new", deps, sub.photo.bytes);
+    return resultToFlow(act, result);
+  } catch (err) {
+    return mapThrown(err);
+  }
+}

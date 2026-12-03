@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Списання хлібу — макети v2</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="sheet.css">
+</head>
+<body class="sheet">
+
+<header class="sheet-head">
+  <h1>Списання хлібу з фото — макети v2</h1>
+  <p>feature/seller-stock-and-supply · 03.12.2026 · дизайн взятий із коду: шрифти Onest / Manrope (апка) і Inter (адмінка), кольори, картки, кнопки, шапка «Галя слухає» — як у продакшені. Дані на макетах умовні.</p>
+</header>
+
+<!-- ================================================================ 1 -->
+<h2 class="sec">1. Маршрут продавця · Telegram Mini App</h2>
+<div class="row">
+
+<!-- A -->
+<figure>
+<div class="phone">
+  <div class="tg"><span class="tg-x">✕</span><div><b>Галя слухає</b><small>міні-застосунок</small></div><span class="tg-x">⋮</span></div>
+  <div class="screen relative bg-bg px-4 pt-2">
+    <header class="-mx-4 mb-4 border-b border-ink-300/20 bg-bg/95 px-4 pb-3">
+      <a class="mb-1 -ml-1 inline-flex min-h-[44px] items-center gap-1 pl-1 pr-2 text-[14px] font-semibold text-brand-600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg>Продукція магазину</a>
+      <div class="flex items-center justify-between">
+        <span class="inline-flex items-center gap-3"><span class="flex h-8 w-8 items-center justify-center rounded-full bg-brand-50 text-base">🌸</span><span class="font-display text-[18px] font-bold tracking-tight text-ink-900">Галя слухає</span></span>
+        <span class="flex text-ink-700"><span class="btn-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></span><span class="btn-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span></span>
+      </div>
+      <p class="ml-11 mt-0.5 text-[14px] text-ink-700">Списання хлібу</p>
+    </header>
+
+    <div class="mb-3 flex flex-wrap gap-2">
+      <span class="rounded-full border border-brand-500 bg-brand-500 px-3 py-1.5 text-[13px] font-medium text-on-brand">Центральний</span>
+      <span class="rounded-full border border-ink-300/30 bg-elev px-3 py-1.5 text-[13px] font-medium text-ink-700">Подільський · заміна</span>
+    </div>
+
+    <div class="callout callout-info mb-3"><svg class="callout-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><div><b class="font-semibold text-brand-600">Сьогодні вже 1 акт</b> · 14:20 · 12 шт</div></div>
+
+    <div class="card mb-3 p-3">
+      <div class="mb-1 px-1 text-[11px] font-bold uppercase tracking-wide text-ink-500">Крафтовий хліб</div>
+      <div class="flex items-center justify-between py-1.5">
+        <div class="pr-2"><div class="text-[13px] font-semibold text-ink-900">Багет класичний</div><div class="flex items-center gap-1 text-[12px] font-medium text-warning"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.7 18-8-14a2 2 0 0 0-3.5 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3"/><path d="M12 9v4M12 17h.01"/></svg>більше залишку (6 шт)</div></div>
+        <div class="stp"><b>−</b><i class="!border-warning !bg-warning-soft">8</i><b>+</b><u>шт</u></div>
+      </div>
+      <div class="flex items-center justify-between py-1.5">
+        <div class="pr-2"><div class="text-[13px] font-semibold text-ink-900">Хліб житній</div><div class="text-[12px] text-ink-500">залишок 9 шт</div></div>
+        <div class="stp"><b>−</b><i>4</i><b>+</b><u>шт</u></div>
+      </div>
+      <div class="flex items-center justify-between py-1.5">
+        <div class="pr-2"><div class="text-[13px] text-ink-700">Чіабата</div><div class="text-[12px] text-ink-500">залишок 3 шт</div></div>
+        <div class="stp"><b class="opacity-40">−</b><i class="!font-normal !text-ink-500">0</i><b>+</b><u>шт</u></div>
+      </div>
+    </div>
+
+    <div class="card mb-3 p-3">
+      <div class="mb-1 px-1 text-[11px] font-bold uppercase tracking-wide text-ink-500">Пиріжечки</div>
+      <div class="flex items-center justify-between py-1.5">
+        <div class="pr-2"><div class="text-[13px] font-semibold text-ink-900">Пиріжок з вишнею</div><div class="text-[12px] text-ink-500">залишок 14 шт</div></div>
+        <div class="stp"><b>−</b><i>5</i><b>+</b><u>шт</u></div>
+      </div>
+    </div>
+
+    <div class="card p-3">
+      <div class="mb-2 flex items-baseline justify-between px-1"><span class="text-[11px] font-bold uppercase tracking-wide text-ink-500">Фото списання</span><span class="text-[12px] text-ink-500">обовʼязково</span></div>
+      <div class="flex items-center gap-3">
+        <div class="relative h-16 w-16 flex-shrink-0 overflow-hidden rounded-app"><img src="photo.svg" class="h-full w-full object-cover" alt=""><span class="absolute bottom-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-success text-white"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></div>
+        <div class="flex-1"><div class="text-[14px] font-semibold text-ink-900">Фото додано</div><div class="text-[12px] text-ink-500">весь хліб на лотку видно</div></div>
+        <span class="link">Перезняти</span>
+      </div>
+    </div>
+
+    <div class="bar">
+      <p class="mb-2 px-1 text-[12px] text-ink-500">Разом: 3 позиції · 17 шт → «Списання ХЛІБА»</p>
+      <button class="btn-primary w-full">Далі</button>
+    </div>
+  </div>
+</div>
+<figcaption><b>A · Вибір позицій і фото</b>Під кожною позицією — залишок у Poster на момент відкриття. Більше залишку → жовтий текст і рамка, але списати можна (рішення «попереджати»). Без фото кнопка «Далі» неактивна. Блакитна плашка — якщо сьогодні вже був акт.</figcaption>
+</figure>
+
+<!-- B -->
+<figure>
+<div class="phone">
+  <div class="tg"><span class="tg-x">✕</span><div><b>Галя слухає</b><small>міні-застосунок</small></div><span class="tg-x">⋮</span></div>
+  <div class="screen relative bg-bg px-4 pt-2">
+    <header class="-mx-4 mb-4 border-b border-ink-300/20 bg-bg/95 px-4 pb-3">
+      <a class="mb-1 -ml-1 inline-flex min-h-[44px] items-center gap-1 pl-1 pr-2 text-[14px] font-semibold text-brand-600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg>Змінити позиції</a>
+      <div class="flex items-center justify-between">
+        <span class="inline-flex items-center gap-3"><span class="flex h-8 w-8 items-center justify-center rounded-full bg-brand-50 text-base">🌸</span><span class="font-display text-[18px] font-bold tracking-tight text-ink-900">Галя слухає</span></span>
+        <span class="flex text-ink-700"><span class="btn-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></span><span class="btn-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span></span>
+      </div>
+      <p class="ml-11 mt-0.5 text-[14px] text-ink-700">Перевірте акт</p>
+    </header>
+
+    <div class="card mb-3 p-4">
+      <div class="grid grid-cols-[80px_1fr] gap-y-1.5 text-[13px]">
+        <span class="text-ink-500">Магазин</span><span class="font-semibold text-ink-900">Центральний</span>
+        <span class="text-ink-500">Дата</span><span class="text-ink-900">3 грудня 2026, 18:42</span>
+        <span class="text-ink-500">Куди</span><span class="text-ink-900">склад «Списання ХЛІБА»</span>
+      </div>
+    </div>
+
+    <div class="callout callout-warning mb-3"><svg class="callout-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.7 18-8-14a2 2 0 0 0-3.5 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3"/><path d="M12 9v4M12 17h.01"/></svg><div><span class="callout-title">Друге списання за день</span>Перше було о 14:20 (12 шт). Якщо це той самий хліб — натисніть «Змінити».</div></div>
+
+    <div class="card mb-3 p-4">
+      <div class="mb-2 text-[11px] font-bold uppercase tracking-wide text-ink-500">Позиції</div>
+      <div class="divide-y divide-ink-300/20 text-[14px]">
+        <div class="flex justify-between py-2"><div><div class="font-medium text-ink-900">Багет класичний</div><div class="text-[12px] font-medium text-warning">більше залишку (6 шт)</div></div><b class="text-ink-900">8 шт</b></div>
+        <div class="flex justify-between py-2"><span class="text-ink-900">Хліб житній</span><b class="text-ink-900">4 шт</b></div>
+        <div class="flex justify-between py-2"><span class="text-ink-900">Пиріжок з вишнею</span><b class="text-ink-900">5 шт</b></div>
+        <div class="flex justify-between pt-2.5"><span class="font-display text-[15px] font-bold text-ink-900">Разом</span><span class="font-display text-[15px] font-bold text-ink-900">17 шт</span></div>
+      </div>
+    </div>
+
+    <div class="card mb-3 p-3">
+      <div class="mb-2 px-1 text-[11px] font-bold uppercase tracking-wide text-ink-500">Фото</div>
+      <img src="photo.svg" class="h-[92px] w-full rounded-app object-cover" alt="">
+    </div>
+
+
+    <div class="bar">
+      <div class="flex gap-2.5"><button class="btn-ghost w-[104px] flex-shrink-0">Змінити</button><button class="btn-primary flex-1">Підтвердити</button></div>
+      <p class="mt-2 text-center text-[12px] text-ink-500">Після підтвердження акт одразу проводиться в Poster</p>
+    </div>
+  </div>
+</div>
+<figcaption><b>B · Підтвердження (новий крок)</b>Продавчиня бачить усе перед проведенням: магазин, час, позиції, підсумок, фото. Перевищення залишку підсвічене в рядку. Другий і наступні акти за день — жовте попередження з часом першого.</figcaption>
+</figure>
+
+<!-- C -->
+<figure>
+<div class="phone">
+  <div class="tg"><span class="tg-x">✕</span><div><b>Галя слухає</b><small>міні-застосунок</small></div><span class="tg-x">⋮</span></div>
+  <div class="screen relative bg-bg px-4 pt-2">
+    <header class="-mx-4 mb-4 border-b border-ink-300/20 bg-bg/95 px-4 pb-3">
+      <a class="mb-1 -ml-1 inline-flex min-h-[44px] items-center gap-1 pl-1 pr-2 text-[14px] font-semibold text-brand-600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg>Продукція магазину</a>
+      <div class="flex items-center justify-between">
+        <span class="inline-flex items-center gap-3"><span class="flex h-8 w-8 items-center justify-center rounded-full bg-brand-50 text-base">🌸</span><span class="font-display text-[18px] font-bold tracking-tight text-ink-900">Галя слухає</span></span>
+        <span class="flex text-ink-700"><span class="btn-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></span><span class="btn-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span></span>
+      </div>
+      <p class="ml-11 mt-0.5 text-[14px] text-ink-700">Списання хлібу</p>
+    </header>
+
+    <div class="card mb-3 p-5 text-center">
+      <div class="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-success-soft text-success"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
+      <div class="font-display text-title text-ink-900">Акт проведено</div>
+      <p class="mt-1 text-body text-ink-700">17 шт · 3 позиції · 18:42</p>
+      <div class="mt-3 grid grid-cols-2 gap-2 text-left">
+        <div class="rounded-app bg-elev2 px-3 py-2"><div class="text-[12px] text-ink-500">Код акта</div><div class="font-mono text-[14px] font-semibold text-ink-900">3F9A12C0</div></div>
+        <div class="rounded-app bg-elev2 px-3 py-2"><div class="text-[12px] text-ink-500">Poster</div><div class="text-[14px] font-semibold text-ink-900">#189512</div></div>
+      </div>
+      <span class="pill mt-3 bg-success-soft text-success"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Надіслано в групу звіту</span>
+    </div>
+    <div class="mb-5 flex gap-2.5"><button class="btn-ghost flex-1">Мої акти</button><button class="btn-primary flex-1">Нове списання</button></div>
+
+    <div class="mb-2 px-1 text-[12px] font-medium text-ink-500">Якщо Poster не відповів — один із двох станів:</div>
+    <div class="callout callout-danger mb-2.5"><svg class="callout-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/></svg><div class="flex-1"><span class="callout-title">Poster тимчасово недоступний</span>Акт і фото збережено. Повторіть — другого переміщення не буде.<button class="btn-danger mt-2.5 !h-10 w-full">Повторити</button></div></div>
+    <div class="callout callout-info"><svg class="callout-icon animate-spin" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg><div><span class="callout-title">Перевіряємо в Poster…</span>Чи акт уже проведено. Це займе кілька секунд.</div></div>
+  </div>
+</div>
+<figcaption><b>C · Результат і помилки</b>Успіх: код акта, номер переміщення, позначка про групу. Помилка: акт і фото вже на сервері, «Повторити» шле той самий акт — без дубля. Тайм-аут: сервер спершу шукає переміщення в Poster за кодом акта, і лише тоді вирішує.</figcaption>
+</figure>
+
+<!-- D -->
+<figure>
+<div class="phone">
+  <div class="tg"><span class="tg-x">✕</span><div><b>Галя слухає</b><small>міні-застосунок</small></div><span class="tg-x">⋮</span></div>
+  <div class="screen relative bg-bg px-4 pt-2">
+    <header class="-mx-4 mb-4 border-b border-ink-300/20 bg-bg/95 px-4 pb-3">
+      <a class="mb-1 -ml-1 inline-flex min-h-[44px] items-center gap-1 pl-1 pr-2 text-[14px] font-semibold text-brand-600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg>Списання хлібу</a>
+      <div class="flex items-center justify-between">
+        <span class="inline-flex items-center gap-3"><span class="flex h-8 w-8 items-center justify-center rounded-full bg-brand-50 text-base">🌸</span><span class="font-display text-[18px] font-bold tracking-tight text-ink-900">Галя слухає</span></span>
+        <span class="flex text-ink-700"><span class="btn-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></span><span class="btn-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span></span>
+      </div>
+      <p class="ml-11 mt-0.5 text-[14px] text-ink-700">Мої акти</p>
+    </header>
+
+    <h2 class="mb-3 px-1 font-display text-[15px] font-semibold text-ink-900">Останні 30 днів</h2>
+    <div class="space-y-2.5">
+      <div class="card flex gap-3 p-3">
+        <img src="photo.svg" class="h-14 w-14 flex-shrink-0 rounded-app object-cover" alt="">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-baseline justify-between"><span class="font-display text-[15px] font-bold text-ink-900">Сьогодні, 18:42</span><span class="text-[13px] font-semibold text-ink-900">17 шт</span></div>
+          <div class="text-[13px] text-ink-700">Центральний · 3 позиції</div>
+          <div class="mt-1.5 flex flex-wrap gap-1.5"><span class="pill !px-2 !py-0.5 bg-success-soft text-success">Проведено · #189512</span><span class="pill !px-2 !py-0.5 bg-warning-soft text-warning">більше залишку</span></div>
+        </div>
+      </div>
+      <div class="card flex gap-3 p-3">
+        <img src="photo.svg" class="h-14 w-14 flex-shrink-0 rounded-app object-cover" alt="">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-baseline justify-between"><span class="font-display text-[15px] font-bold text-ink-900">Сьогодні, 14:20</span><span class="text-[13px] font-semibold text-ink-900">12 шт</span></div>
+          <div class="text-[13px] text-ink-700">Центральний · 2 позиції</div>
+          <div class="mt-1.5"><span class="pill !px-2 !py-0.5 bg-success-soft text-success">Проведено · #189488</span></div>
+        </div>
+      </div>
+      <div class="card flex gap-3 border-danger/30 p-3">
+        <img src="photo.svg" class="h-14 w-14 flex-shrink-0 rounded-app object-cover" alt="">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-baseline justify-between"><span class="font-display text-[15px] font-bold text-ink-900">Вчора, 21:05</span><span class="text-[13px] font-semibold text-ink-900">23 шт</span></div>
+          <div class="text-[13px] text-ink-700">Подільський (заміна) · 4 позиції</div>
+          <div class="mt-1.5 flex items-center justify-between"><span class="pill !px-2 !py-0.5 bg-danger-soft text-danger">Не проведено</span><span class="link !min-h-0 font-semibold">Повторити</span></div>
+        </div>
+      </div>
+      <div class="card flex gap-3 p-3">
+        <div class="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-app bg-elev2 text-ink-500"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3.5"/><path d="m3 3 18 18"/></svg></div>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-baseline justify-between"><span class="font-display text-[15px] font-bold text-ink-900">1 грудня, 20:40</span><span class="text-[13px] font-semibold text-ink-900">15 шт</span></div>
+          <div class="text-[13px] text-ink-700">Центральний · 3 позиції</div>
+          <div class="mt-1.5"><span class="pill !px-2 !py-0.5 bg-success-soft text-success">Проведено · #189201</span></div>
+        </div>
+      </div>
+    </div>
+    <p class="mt-4 px-1 text-center text-[12px] text-ink-500">Натисніть на акт — позиції та фото.<br>Фото зберігаються 90 днів.</p>
+  </div>
+</div>
+<figcaption><b>D · «Мої акти» (новий екран)</b>Акти цього акаунта за 30 днів: статус, номер у Poster, перевищення, мініатюра фото. Акт із помилкою можна повторити звідси. Шлях: /products-menu/writeoff/history.</figcaption>
+</figure>
+</div>
+
+<!-- ================================================================ 2 -->
+<h2 class="sec">2. Де видно акт і фото</h2>
+<div class="row">
+
+<!-- E -->
+<figure>
+<div class="phone tgchat">
+  <div class="tgc-head"><span class="tgc-ava">Г</span><div><b>Група звіту</b><small>та сама, що й вечірній звіт</small></div></div>
+  <div class="tgc-body">
+    <div class="tgc-msg">
+      <div class="tgc-from">Галя слухає · бот</div>
+      <img src="photo.svg" alt="">
+      <div class="tgc-text"><b>🗑 Списання хлібу</b><br>🏪 Центральний · 3 груд, 18:42<br><br><b>Крафтовий хліб</b><br>• Багет класичний — 8 шт ⚠️ залишок 6<br>• Хліб житній — 4 шт<br><b>Пиріжечки</b><br>• Пиріжок з вишнею — 5 шт<br><br><b>Разом: 17 шт</b><br>Poster: переміщення #189512<br>Акт 3F9A12C0 · <a>фото</a><span class="tgc-time">18:42</span></div>
+    </div>
+  </div>
+</div>
+<figcaption><b>E · Повідомлення в групі звіту</b>Після кожного проведеного акта: фото + підпис. Якщо Telegram не відповів — акт уже проведено, повідомлення дошле нічний крон.</figcaption>
+</figure>
+
+<!-- F -->
+<figure class="wide">
+<div class="win">
+  <div class="win-bar"><i></i><i></i><i></i><span>joinposter.com · Склад → Переміщення</span></div>
+  <div class="poster">
+    <div class="p-title">Переміщення #189512</div>
+    <div class="p-grid">
+      <div><small>Дата</small>03.12.2026 18:42</div>
+      <div><small>Зі складу</small>Склад Центральний</div>
+      <div><small>На склад</small><b>Списання ХЛІБА</b></div>
+    </div>
+    <small class="p-lbl">Коментар</small>
+    <div class="p-comment">Списання хлібу · Центральний · акт 3F9A12C0 · фото:<br><a>https://app.feedbackgb…/api/r/writeoff/3f9a12c0-5b1e-4c7a-9d2e…</a></div>
+    <table class="p-table">
+      <thead><tr><th>Назва</th><th>Тип</th><th class="r">Кількість</th></tr></thead>
+      <tbody>
+        <tr><td>Багет класичний</td><td>Товар</td><td class="r">8 шт</td></tr>
+        <tr><td>Хліб житній</td><td>Товар</td><td class="r">4 шт</td></tr>
+        <tr><td>Пиріжок з вишнею</td><td>Товар</td><td class="r">5 шт</td></tr>
+      </tbody>
+      <tfoot><tr><td colspan="2">Разом</td><td class="r">17 шт</td></tr></tfoot>
+    </table>
+  </div>
+</div>
+<figcaption><b>F · Переміщення в Poster</b>Рядки — товари (type 2, product_id), зі складу магазину на склад 54. У коментарі — магазин, код акта і посилання на фото. Вигляд Poster спрощений.</figcaption>
+</figure>
+
+<!-- G -->
+<figure style="width:456px">
+<div class="flex gap-4">
+  <div class="phone sm" style="background:#0b0b0c">
+    <div class="flex h-full flex-col">
+      <div class="px-4 py-3 text-center text-[12px] text-white/70">Фото акта 3F9A12C0</div>
+      <div class="flex flex-1 items-center"><img src="photo.svg" class="w-full" alt=""></div>
+      <div class="px-4 py-3 text-center text-[11px] text-white/50">Центральний · 03.12.2026 18:42</div>
+    </div>
+  </div>
+  <div class="phone sm bg-bg">
+    <div class="flex h-full flex-col items-center justify-center px-5 text-center">
+      <div class="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-elev2 text-ink-500"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3.5"/><path d="m3 3 18 18"/></svg></div>
+      <div class="font-display text-[16px] font-bold text-ink-900">Фото видалено</div>
+      <p class="mt-1 text-[13px] text-ink-700">Фото списань зберігаються 90 днів. Сам акт 3F9A12C0 є в Poster і в адмінці.</p>
+    </div>
+  </div>
+</div>
+<figcaption><b>G · Посилання на фото</b>Відкривається без входу (за кодом акта, ліміт 60/хв на IP). Через 90 днів — заглушка «Фото видалено».</figcaption>
+</figure>
+</div>
+
+<!-- ================================================================ 3 -->
+<h2 class="sec">3. Адмінка → «Списання хліба» (новий розділ)</h2>
+<div class="adm">
+  <aside class="adm-side">
+    <div class="adm-logo"><span class="adm-mark">Г</span><div><b>Галя Балувана</b><small>Адмінка</small></div></div>
+    <div class="adm-grp">Робота</div>
+    <div class="adm-item">Огляд</div><div class="adm-item">Мої завдання</div><div class="adm-item">Календар</div><div class="adm-item">Фотозвіт</div><div class="adm-item">Показники</div>
+    <div class="adm-item sel">Списання хліба<span class="adm-new">нове</span></div>
+    <div class="adm-grp">Мережа</div>
+    <div class="adm-item">Магазини</div><div class="adm-item">Співробітники</div><div class="adm-item">Графіки роботи</div>
+    <div class="adm-grp">Система</div>
+    <div class="adm-item">Журнал дій</div><div class="adm-item">Інструменти</div><div class="adm-item">Налаштування</div>
+  </aside>
+  <div class="adm-main">
+    <div class="adm-top"><span class="adm-crumb">Робота <i>›</i> <b>Списання хліба</b></span><span class="adm-user">ДТ</span></div>
+    <div class="adm-page">
+      <div class="adm-h1">Списання хліба</div>
+      <div class="adm-sub">Акти переміщення зі складу магазину на склад «Списання ХЛІБА» (54)</div>
+
+      <div class="a-card a-filters">
+        <span class="a-select">01.12.2026 — 03.12.2026<i>▾</i></span>
+        <span class="a-select">Усі магазини<i>▾</i></span>
+        <span class="a-switch"><i></i>Лише з перевищенням залишку</span>
+        <span class="a-btn">Оновити</span>
+        <span class="a-btn">Експорт CSV</span>
+      </div>
+
+      <div class="a-stats">
+        <div class="a-card"><small>Актів</small><b>41</b></div>
+        <div class="a-card"><small>Списано, шт</small><b>612</b></div>
+        <div class="a-card"><small>Магазинів</small><b>24</b></div>
+        <div class="a-card"><small>З перевищенням залишку</small><b class="warn">3</b></div>
+      </div>
+
+      <div class="a-card !p-0">
+        <div class="a-card-title">Акти</div>
+        <table class="a-table">
+          <thead><tr><th>Дата</th><th>Магазин</th><th>Джерело</th><th>Позиції</th><th class="r">Разом</th><th>Залишок</th><th>Статус</th><th>Poster</th><th>Фото</th></tr></thead>
+          <tbody>
+            <tr><td>03.12 18:42</td><td>Центральний</td><td>свій</td><td>Багет 8 · Житній 4 · Пиріжок вишня 5</td><td class="r b">17</td><td><span class="tag warn">1 поз. більше</span></td><td><span class="tag ok">Проведено</span></td><td><a>#189512</a></td><td><img src="photo.svg" alt=""></td></tr>
+            <tr><td>03.12 18:10</td><td>Подільський</td><td>заміна</td><td>Багет 3 · Чіабата 2 · Пиріжок капуста 4</td><td class="r b">9</td><td>—</td><td><span class="tag ok">Проведено</span></td><td><a>#189509</a></td><td><img src="photo.svg" alt=""></td></tr>
+            <tr><td>03.12 14:20</td><td>Центральний</td><td>свій</td><td>Житній 7 · Пиріжок вишня 5</td><td class="r b">12</td><td>—</td><td><span class="tag ok">Проведено</span></td><td><a>#189488</a></td><td><img src="photo.svg" alt=""></td></tr>
+            <tr><td>02.12 21:05</td><td>Подільський</td><td>заміна</td><td>Багет 6 · Житній 5 · Чіабата 4 · Пир. 8</td><td class="r b">23</td><td>—</td><td><span class="tag err">Помилка Poster</span></td><td>—</td><td><img src="photo.svg" alt=""></td></tr>
+            <tr><td>02.12 20:51</td><td>Клуб</td><td>свій</td><td>Багет 6 · Пиріжок капуста 8</td><td class="r b">14</td><td>—</td><td><span class="tag info">Перевіряється</span></td><td>—</td><td><img src="photo.svg" alt=""></td></tr>
+            <tr><td>02.12 20:33</td><td>Оболонь</td><td>адмін</td><td>Чіабата 6</td><td class="r b">6</td><td>—</td><td><span class="tag ok">Проведено</span></td><td><a>#189401</a></td><td><img src="photo.svg" alt=""></td></tr>
+          </tbody>
+        </table>
+        <div class="a-foot">Підсумок за період: Багет класичний 148 · Хліб житній 121 · Пиріжок з вишнею 97 · Пиріжок з капустою 84 · Чіабата 62</div>
+      </div>
+    </div>
+  </div>
+</div>
+<p class="note"><b>H · Адмінка «Списання хліба»</b> — лише перегляд: фільтри (період, магазин, перевищення), підсумки, таблиця актів, номер у Poster (клік — відкрити в Poster), фото (клік — повний розмір). Джерело: свій магазин / заміна / адмін. Скасування — вручну в Poster. Стиль — як у решті адмінки (antd, Inter, рожевий акцент).</p>
+
+</body>
+</html>

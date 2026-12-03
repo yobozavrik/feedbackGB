@@ -190,7 +190,7 @@ interface PhotoLinkBuilder {
  * Returns null if nothing is configured — caller should fall back to
  * direct signed URLs in that case.
  */
-function getPhotoRedirectBaseUrl(): string | null {
+export function getPhotoRedirectBaseUrl(): string | null {
   const candidates = [
     process.env.PHOTO_REDIRECT_BASE_URL,
     process.env.NEXT_PUBLIC_APP_URL,

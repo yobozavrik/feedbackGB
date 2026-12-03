@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="800" viewBox="0 0 1240 800" font-family="'Segoe UI', Roboto, Arial, sans-serif">
+  <defs>
+    <marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#6b5b8a"/></marker>
+    <marker id="ag" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#2f7d4f"/></marker>
+    <marker id="aa" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#b4700f"/></marker>
+    <style>
+      .t{font-size:12.5px;font-weight:700;fill:#2a2030;}
+      .s{font-size:10.5px;fill:#6b6478;}
+      .lane{fill:#f7f5fb;stroke:#e6def0;rx:12;}
+      .laneT{font-size:12px;font-weight:800;fill:#8a5cf6;}
+      .hub{fill:#eef4ff;stroke:#9db4e0;stroke-width:2;rx:12;}
+      .done{fill:#e9f7ee;stroke:#aedcc0;stroke-width:1.5;rx:11;}
+      .doneT{font-size:9px;font-weight:800;fill:#226844;}
+      .plan{fill:#fff6e6;stroke:#f0cd8a;stroke-width:1.5;rx:11;}
+      .planT{font-size:9px;font-weight:800;fill:#8a5a10;}
+      .ext{fill:#ffffff;stroke:#cdbfe6;stroke-width:1.5;rx:11;}
+      .db{fill:#f3eefb;stroke:#d9c7f3;stroke-width:1.5;rx:11;}
+      .e{stroke:#6b5b8a;stroke-width:1.6;fill:none;}
+      .eg{stroke:#2f7d4f;stroke-width:1.8;fill:none;}
+      .ea{stroke:#b4700f;stroke-width:1.6;fill:none;stroke-dasharray:5 3;}
+      .cap{font-size:11px;fill:#8a8a97;}
+    </style>
+  </defs>
+  <rect width="1240" height="800" fill="#ffffff"/>
+  <text x="34" y="36" font-size="21" font-weight="800" fill="#2a2030">Модуль «Продукція магазину» — обзорная схема</text>
+  <text x="34" y="57" class="cap">feature/seller-stock-and-supply · 2026-11-30 · ✅ реалізовано · 🟡 план/заглушка</text>
+
+  <!-- Hub -->
+  <rect class="hub" x="40" y="86" width="250" height="70"/>
+  <text x="54" y="112" class="t">🛍️ Продукція магазину — ХАБ</text>
+  <text x="54" y="132" class="s">/products-menu · головна не змінюється</text>
+
+  <!-- 4 subsections -->
+  <g>
+    <rect class="ext" x="40" y="186" width="250" height="52"/>
+    <text x="54" y="208" class="t">💬 Повідомити про товар</text><text x="54" y="226" class="s">мало/багато/брак (існуючий)</text>
+    <rect class="done" x="40" y="250" width="250" height="52"/>
+    <rect x="232" y="258" width="50" height="16" rx="8" fill="#2f9e5f"/><text x="257" y="270" text-anchor="middle" class="doneT">ГОТОВО</text>
+    <text x="54" y="274" class="t">📦 Залишки</text><text x="54" y="292" class="s">/products-menu/stock + PDF</text>
+    <rect class="plan" x="40" y="314" width="250" height="52"/>
+    <rect x="232" y="322" width="44" height="16" rx="8" fill="#e9a23b"/><text x="254" y="334" text-anchor="middle" class="planT">ПЛАН</text>
+    <text x="54" y="338" class="t">🗑️ Списання хлібу</text><text x="54" y="356" class="s">кат. 36/38 → createMoving</text>
+    <rect class="plan" x="40" y="378" width="250" height="52"/>
+    <rect x="232" y="386" width="44" height="16" rx="8" fill="#e9a23b"/><text x="254" y="398" text-anchor="middle" class="planT">ПЛАН</text>
+    <text x="54" y="402" class="t">🧾 Постачання</text><text x="54" y="420" class="s">фото + інгредієнти → createSupply</text>
+  </g>
+  <path class="e" marker-end="url(#a)" d="M165,156 V184"/>
+  <path class="e" d="M40,212 H24 V276 H38" marker-end="url(#a)"/>
+  <path class="e" d="M24,276 V340 H38" marker-end="url(#a)"/>
+  <path class="e" d="M24,340 V404 H38" marker-end="url(#a)"/>
+
+  <!-- API lane -->
+  <rect class="lane" x="330" y="86" width="300" height="344"/>
+  <text x="344" y="106" class="laneT">feedback-app · API</text>
+  <rect class="done" x="344" y="120" width="272" height="86"/>
+  <text x="356" y="142" class="t">/api/stock/*  ✅</text>
+  <text x="356" y="160" class="s">stores · snapshot · report (PDF)</text>
+  <text x="356" y="176" class="s">доступ: продавець — свій магазин;</text>
+  <text x="356" y="192" class="s">адмін — будь-який (інакше 403)</text>
+  <rect class="done" x="344" y="218" width="272" height="46"/>
+  <text x="356" y="240" class="t">/api/cron/stock-snapshot  ✅</text>
+  <text x="356" y="256" class="s">15:00 Київ → stock_snapshots</text>
+  <rect class="done" x="344" y="276" width="272" height="46"/>
+  <text x="356" y="298" class="t">stockPdf ✅ (pdf-lib + DejaVu)</text>
+  <text x="356" y="314" class="s">кирилиця вбудована, ~29 КБ</text>
+  <rect class="plan" x="344" y="326" width="272" height="46"/>
+  <text x="356" y="348" class="t">/api/supply/* · /api/writeoff/* 🟡</text>
+  <text x="356" y="364" class="s">каталог · uploads · submit (план)</text>
+
+  <path class="eg" marker-end="url(#ag)" d="M290,276 H342"/>
+  <path class="ea" marker-end="url(#aa)" d="M290,340 H342"/>
+  <path class="ea" marker-end="url(#aa)" d="M290,404 C320,404 320,352 342,350"/>
+
+  <!-- Poster -->
+  <rect class="ext" x="680" y="120" width="250" height="130"/>
+  <text x="694" y="144" class="t">☁ Poster API</text>
+  <text x="694" y="166" class="s">getSpots · getProducts (кеш 10хв)</text>
+  <text x="694" y="183" class="s">getCategories · getStorageLeftovers ✅</text>
+  <text x="694" y="206" class="s">getIngredients · getSuppliers 🟡</text>
+  <text x="694" y="223" class="s">createSupply · createMoving 🟡</text>
+  <text x="694" y="240" class="s">(запис — лише після ревʼю)</text>
+  <path class="eg" marker-end="url(#ag)" d="M616,163 H678"/>
+  <path class="e" marker-end="url(#a)" d="M616,240 C650,240 650,210 678,205"/>
+
+  <!-- Supabase -->
+  <rect class="db" x="680" y="286" width="250" height="144"/>
+  <text x="694" y="310" class="t">🗄 Supabase feedbackgb</text>
+  <text x="694" y="332" class="s">stock_snapshots / _lines ✅ (міґр. 060)</text>
+  <text x="694" y="349" class="s">users + seller_store_permissions ✅</text>
+  <text x="694" y="366" class="s">v_stores / v_products ✅</text>
+  <text x="694" y="385" class="s">supplies·… / bread_writeoffs·… 🟡</text>
+  <text x="694" y="402" class="s">suppliers_cache · v_ingredients 🟡</text>
+  <text x="694" y="420" class="s">RLS: тільки service_role</text>
+  <path class="eg" marker-end="url(#ag)" d="M616,240 C650,250 650,320 678,330"/>
+  <path class="e" marker-end="url(#a)" d="M616,185 C650,185 648,345 678,350"/>
+
+  <!-- Admin -->
+  <rect class="lane" x="980" y="86" width="230" height="344"/>
+  <text x="994" y="106" class="laneT">feedback-admin</text>
+  <rect class="plan" x="994" y="130" width="200" height="90"/>
+  <text x="1006" y="152" class="t">Ревʼю актів 🟡</text>
+  <text x="1006" y="170" class="s">постачання / списання</text>
+  <text x="1006" y="188" class="s">фото ↔ позиції → verified</text>
+  <text x="1006" y="206" class="s">або повернути</text>
+  <rect class="plan" x="994" y="236" width="200" height="80"/>
+  <text x="1006" y="258" class="t">Worker → Poster 🟡</text>
+  <text x="1006" y="276" class="s">supply_jobs / moving_jobs</text>
+  <text x="1006" y="294" class="s">SKIP LOCKED · анти-дубль</text>
+  <text x="1006" y="310" class="s">createSupply / createMoving</text>
+  <path class="ea" marker-end="url(#aa)" d="M930,200 C960,200 964,180 992,178"/>
+  <path class="ea" marker-end="url(#aa)" d="M1094,236 C1094,210 1094,255 1030,245"/>
+  <path class="ea" marker-end="url(#aa)" d="M994,290 C950,290 946,250 932,235"/>
+
+  <!-- footer notes -->
+  <g transform="translate(40,470)">
+    <text x="0" y="0" font-size="13" font-weight="800" fill="#2a2030">Що вже працює (✅)</text>
+    <text x="0" y="22" class="cap">• Хаб «Продукція магазину» + вкладка «Залишки»: залишки продуктів по СВОЄМУ магазину, по категоріях, шт/кг.</text>
+    <text x="0" y="40" class="cap">• Виключення: «Верховода» (33) і приховані категорії. Кеш каталогу Poster 10 хв.</text>
+    <text x="0" y="58" class="cap">• PDF-вивантаження (кирилиця вбудована), доступ як у снапшоту. Крон 15:00 → персистентний зріз у БД.</text>
+    <text x="0" y="76" class="cap">• Самохост шрифтів (@fontsource) — збірка не залежить від Google Fonts.</text>
+    <text x="0" y="104" font-size="13" font-weight="800" fill="#2a2030">Що за планом (🟡)</text>
+    <text x="0" y="126" class="cap">• Списання хлібу: вибір кат. 36/38 → переміщення на склад «Списання хліб» (createMoving). Блокер: підтвердити склад.</text>
+    <text x="0" y="144" class="cap">• Постачання: фото накладної + позиції з ІНГРЕДІЄНТІВ → ревʼю адміна → createSupply. Блокер: формат грошей.</text>
+    <text x="0" y="162" class="cap">• Запис у Poster (createSupply/createMoving) — лише після ревʼю адміном; міґрації 061/062.</text>
+
+    <text x="0" y="200" font-size="13" font-weight="800" fill="#2a2030">Доступ (строго)</text>
+    <text x="0" y="222" class="cap">Продавець — лише свої магазини (домашній + активні заміни); чужий store_id → 403. Адмін — будь-який. Без сесії → 401.</text>
+
+    <text x="0" y="260" font-size="13" font-weight="800" fill="#2a2030">Трафік</text>
+    <text x="0" y="282" class="cap">Телефон: перегляд+PDF ~60–90 КБ; фото-звіт ≤750 КБ (домінує). menu.getProducts 2.9 МБ — сервер↔Poster, кешовано.</text>
+  </g>
+</svg>
