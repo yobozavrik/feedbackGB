@@ -3,6 +3,7 @@ import { PriorityCard } from "@/components/CategoryGrid";
 import { getCategory } from "@/lib/categories";
 import { ChevronRightIcon } from "@/components/icons";
 import Link from "next/link";
+import { writeoffEnabled } from "@/lib/writeoffRuntime";
 
 export const dynamic = "force-dynamic";
 
@@ -88,7 +89,7 @@ export default async function ProductsMenuPage() {
       </h2>
 
       <div className="space-y-3">
-        {STORE_ACTIONS.map((a) => (
+        {STORE_ACTIONS.filter((a) => a.href !== "/products-menu/writeoff" || writeoffEnabled()).map((a) => (
           <ActionCard key={a.href} {...a} />
         ))}
       </div>

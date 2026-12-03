@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   session: { uid: "u1", role: "seller" } as { uid: string; role: string } | null,
@@ -31,7 +31,8 @@ vi.mock("@/lib/poster", async (orig) => ({
 }));
 const submitAct = vi.hoisted(() => vi.fn());
 const cancelAct = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/writeoffFlow", () => ({ submitAct, cancelAct, retryAct: vi.fn() }));
+const retryAct = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/writeoffFlow", () => ({ submitAct, cancelAct, retryAct }));
 vi.mock("@/lib/writeoffAccess", async (orig) => ({
   ...(await orig<typeof import("@/lib/writeoffAccess")>()),
   loadWriteoffActor: vi.fn(async () => ({ uid: "u1", isAdmin: false, stores: [{ id: 7, name: "Ц", kind: "home" }] })),
@@ -40,6 +41,8 @@ vi.mock("@/lib/writeoffAccess", async (orig) => ({
 import { POST } from "@/app/api/writeoff/route";
 import { GET as photoLink } from "@/app/api/r/writeoff/[id]/route";
 import { POST as cancelRoute } from "@/app/api/writeoff/[id]/cancel/route";
+import { POST as retryRoute } from "@/app/api/writeoff/[id]/retry/route";
+import { writeoffEnabled } from "@/lib/writeoffRuntime";
 import { middleware } from "@/middleware";
 import { NextRequest } from "next/server";
 
@@ -60,6 +63,8 @@ function form(over: Record<string, string | Blob | null> = {}) {
 }
 
 beforeEach(() => {
+  // Routes below exercise the enabled path; the kill switch has its own block.
+  vi.stubEnv("BREAD_WRITEOFF_ENABLED", "1");
   state.session = { uid: "u1", role: "seller" };
   state.row = null;
   state.signed = "https://storage.example/signed";
@@ -67,6 +72,47 @@ beforeEach(() => {
   submitAct.mockResolvedValue({ status: 200, body: { ok: true } });
   cancelAct.mockReset();
   cancelAct.mockResolvedValue({ status: 200, body: { ok: true, status: "cancelled" } });
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("kill switch BREAD_WRITEOFF_ENABLED (creating Poster movings is frozen by default)", () => {
+  it.each([
+    [undefined, false],
+    ["", false],
+    ["0", false],
+    ["false", false],
+    ["1", true],
+    ["true", true],
+  ])("BREAD_WRITEOFF_ENABLED=%j → enabled=%s", (value, expected) => {
+    if (value === undefined) vi.stubEnv("BREAD_WRITEOFF_ENABLED", undefined as unknown as string);
+    else vi.stubEnv("BREAD_WRITEOFF_ENABLED", value);
+    expect(writeoffEnabled()).toBe(expected);
+  });
+
+  it("unset → POST /api/writeoff answers 503 writeoff_disabled and never reaches the flow", async () => {
+    vi.stubEnv("BREAD_WRITEOFF_ENABLED", undefined as unknown as string);
+    const res = await POST(form());
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "writeoff_disabled" });
+    expect(submitAct).not.toHaveBeenCalled();
+  });
+
+  it("unset → POST /api/writeoff/<id>/retry answers 503 and never reaches the flow", async () => {
+    vi.stubEnv("BREAD_WRITEOFF_ENABLED", undefined as unknown as string);
+    const res = await retryRoute(new Request("http://local/x", { method: "POST" }), { params: { id: CSID } });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "writeoff_disabled" });
+    expect(retryAct).not.toHaveBeenCalled();
+  });
+
+  it("still 401 without a session, even when disabled", async () => {
+    vi.stubEnv("BREAD_WRITEOFF_ENABLED", "0");
+    state.session = null;
+    expect((await POST(form())).status).toBe(401);
+  });
 });
 
 describe("POST /api/writeoff", () => {

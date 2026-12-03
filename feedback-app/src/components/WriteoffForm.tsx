@@ -124,6 +124,11 @@ const ERROR_TEXT: Record<string, { title: string; text: string; canRetry: boolea
     canRetry: false,
   },
   cancelled: { title: "Акт скасовано", text: "Створіть новий акт.", canRetry: false },
+  writeoff_disabled: {
+    title: "Списання тимчасово вимкнено",
+    text: "Створення актів зараз недоступне. Списуйте хліб як раніше.",
+    canRetry: false,
+  },
   not_installed: {
     title: "Розділ ще не активовано",
     text: "Списання з фото запрацює після оновлення бази. Зверніться до адміністратора.",

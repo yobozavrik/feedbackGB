@@ -24,6 +24,19 @@ export const WRITEOFF_BUCKET = "bread-writeoff-photos";
 
 type Db = any;
 
+/**
+ * Kill switch for creating acts (and therefore Poster movings store storage →
+ * «Списання ХЛІБА»). OFF unless `BREAD_WRITEOFF_ENABLED=1` is set explicitly:
+ * the owner has frozen write-offs from the app until further notice. When off,
+ * POST /api/writeoff and /retry answer 503 `writeoff_disabled` before reading
+ * the body, touching the DB or Poster, and the menu hides the tile.
+ * Reading «Мої акти» / the admin list is unaffected.
+ */
+export function writeoffEnabled(): boolean {
+  const v = process.env.BREAD_WRITEOFF_ENABLED?.trim().toLowerCase();
+  return v === "1" || v === "true" || v === "yes";
+}
+
 /** `BREAD_WRITEOFF_DRY_RUN=1` — never write to Poster (acts are marked dry_run). */
 export function writeoffDryRun(): boolean {
   const v = process.env.BREAD_WRITEOFF_DRY_RUN?.trim().toLowerCase();
