@@ -12,7 +12,11 @@
 #
 # Run from anywhere inside the repo; resolves paths from the repo root.
 
-ROOT="$(git rev-parse --show-toplevel)" || exit 1
+# Resolve the repo root from this script's own location, not via
+# `git rev-parse --show-toplevel`: inside a pre-commit hook of a linked
+# worktree git exports GIT_DIR, and then --show-toplevel returns the hook's
+# cwd (feedback-admin/), so every shared file looked "MISSING".
+ROOT="$(cd "$(dirname "$0")/.." && pwd)" || exit 1
 cd "$ROOT" || exit 1
 
 SHARED_FILES="
