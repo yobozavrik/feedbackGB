@@ -33,7 +33,8 @@ function sanitize(text: string): string {
 function fmtQty(q: number): string {
   if (!Number.isFinite(q)) return "0";
   if (Number.isInteger(q)) return String(q);
-  return q.toFixed(3).replace(/\.?0+$/, "");
+  // Ukrainian decimal comma: 1.25 → «1,25».
+  return q.toFixed(3).replace(/\.?0+$/, "").replace(".", ",");
 }
 
 function fmtKyiv(iso: string): string {

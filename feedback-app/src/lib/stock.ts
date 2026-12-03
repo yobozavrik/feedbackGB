@@ -84,10 +84,12 @@ export async function loadPosterCatalog(token: string, useCache = true): Promise
     posterRequest<PProduct[]>("menu.getProducts", {}, token),
     posterRequest<PCategory[]>("menu.getCategories", {}, token),
   ]);
-  const data: PosterCatalog = {
-    products: Array.isArray(products) ? products : [],
-    categories: Array.isArray(categories) ? categories : [],
-  };
+  // A malformed or empty menu must not be cached: it would show «no products»
+  // (status ok) to every store for 10 minutes. Treat it as Poster unavailable.
+  if (!Array.isArray(products) || products.length === 0 || !Array.isArray(categories)) {
+    throw new Error("poster_invalid_catalog");
+  }
+  const data: PosterCatalog = { products, categories };
   catalogCache = { at: Date.now(), data };
   return data;
 }
@@ -127,12 +129,14 @@ export async function buildStoreStockSnapshot(
       { storage_id: String(storageId), zero_leftovers: "true" },
       token,
     );
+    // Not an array = broken answer; showing every product as 0 would look real.
+    if (!Array.isArray(leftovers)) throw new Error("poster_invalid_leftovers");
   } catch {
     return empty(storeId, storageId, takenAt, "poster_unavailable");
   }
 
   const leftById = new Map<string, PLeftover>();
-  for (const l of Array.isArray(leftovers) ? leftovers : []) {
+  for (const l of leftovers) {
     leftById.set(String(l.ingredient_id), l);
   }
   const catName = new Map<string, string>();

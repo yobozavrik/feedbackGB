@@ -30,7 +30,8 @@ interface Snapshot {
 
 function fmtQty(q: number): string {
   if (Number.isInteger(q)) return String(q);
-  return q.toFixed(3).replace(/\.?0+$/, "");
+  // Ukrainian decimal comma: 1.25 → «1,25».
+  return q.toFixed(3).replace(/\.?0+$/, "").replace(".", ",");
 }
 
 function fmtTime(iso: string): string {
@@ -144,8 +145,19 @@ export function StockView() {
 
       {loading && <p className="px-1 text-body text-ink-500">Отримуємо залишки з Poster…</p>}
 
-      {error && !snapshot && (
-        <p className="rounded-card border border-danger/30 bg-danger-soft p-4 text-body text-ink-900">{error}</p>
+      {error && !loading && (
+        <div className="rounded-card border border-danger/30 bg-danger-soft p-4 text-body text-ink-900">
+          {error}
+          {selected != null && (
+            <button
+              type="button"
+              onClick={() => loadSnapshot(selected)}
+              className="mt-2.5 block w-full rounded-card bg-elev py-2 text-[13px] font-medium text-ink-700 shadow-soft transition-all active:scale-[0.99]"
+            >
+              Спробувати ще раз
+            </button>
+          )}
+        </div>
       )}
 
       {snapshot && snapshot.status === "storage_unmapped" && (
@@ -204,10 +216,17 @@ export function StockView() {
             );
           })}
 
-          {snapshot.categories.length === 0 && (
+          {snapshot.categories.length === 0 ? (
             <p className="rounded-card border border-ink-300/20 bg-elev p-4 text-body text-ink-700">
               Немає товарів для відображення.
             </p>
+          ) : (
+            !showZero &&
+            snapshot.total_in_stock === 0 && (
+              <p className="rounded-card border border-ink-300/20 bg-elev p-4 text-body text-ink-700">
+                Зараз нічого немає в наявності. Увімкніть «Показувати нульові залишки», щоб побачити весь список.
+              </p>
+            )
           )}
         </>
       )}
