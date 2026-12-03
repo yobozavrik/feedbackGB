@@ -64,6 +64,19 @@ describe("summarizeBreadActs", () => {
     expect(s).toMatchObject({ acts: 1, posted_qty: 3, stores: 1, over_stock_acts: 0, not_posted: 0, cancelled_acts: 1 });
   });
 
+  it("parked products (writeoffHidden) are left out of the per-product summary", () => {
+    const s = summarizeBreadActs([
+      row({
+        lines: [
+          { product_id: 1, name: "Багет", num: 3, left_before: null, over_stock: false },
+          { product_id: 1168, name: "Паска 300г", num: 2, left_before: null, over_stock: false },
+        ],
+        total_qty: 5,
+      }),
+    ]);
+    expect(s.products).toEqual([{ name: "Багет", qty: 3 }]);
+  });
+
   it("handles an empty period", () => {
     expect(summarizeBreadActs([])).toMatchObject({ acts: 0, posted_qty: 0, stores: 0, products: [] });
   });

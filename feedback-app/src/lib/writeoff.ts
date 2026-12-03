@@ -1,6 +1,7 @@
 import { loadPosterCatalog } from "./stock";
 import { posterRequest } from "./poster";
 import { formatProductUnitUk } from "./productUnits";
+import { isWriteoffProductHidden } from "./writeoffHidden";
 
 /** Categories offered for bread write-off: Крафтовий хліб (36), Пиріжечки (38). */
 export const WRITEOFF_CATEGORY_IDS = new Set<string>(["36", "38"]);
@@ -38,7 +39,7 @@ function toUnit(code: string | undefined): string {
 
 /**
  * Products eligible for bread write-off: menu items in categories 36/38 that
- * carry a storage ingredient_id. Grouped by category (хліб first, then пиріжки).
+ * carry a storage ingredient_id, minus the parked ones (writeoffHidden). Grouped by category (хліб first, then пиріжки).
  */
 export async function getWriteoffCatalog(token: string): Promise<WriteoffCategory[]> {
   const { products, categories } = await loadPosterCatalog(token);
@@ -48,6 +49,9 @@ export async function getWriteoffCatalog(token: string): Promise<WriteoffCategor
   for (const p of products as unknown as RawProduct[]) {
     const cid = p.menu_category_id != null ? String(p.menu_category_id) : "";
     if (!WRITEOFF_CATEGORY_IDS.has(cid)) continue;
+    // Parked products (shared/lib/writeoffHidden.ts): not offered and, since the
+    // server validates against this catalog, not accepted either.
+    if (isWriteoffProductHidden(Number(p.product_id))) continue;
     const ing = p.ingredient_id != null ? Number(p.ingredient_id) : 0;
     if (!ing) continue;
 

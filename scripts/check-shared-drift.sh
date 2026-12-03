@@ -44,6 +44,7 @@ lib/supabase.ts
 lib/telegram.ts
 lib/types.ts
 lib/validation.ts
+lib/writeoffHidden.ts
 lib/__tests__/cronAuth.test.ts
 lib/__tests__/geoip.test.ts
 lib/__tests__/rateLimit.test.ts

@@ -8,6 +8,7 @@ import {
   AlertTriangleIcon,
   CameraIcon,
   CheckIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
   InfoIcon,
   RefreshIcon,
@@ -185,6 +186,16 @@ export function WriteoffForm() {
   const [result, setResult] = useState<ActResult | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // Categories start collapsed (Крафтовий хліб / Пиріжечки are long lists).
+  const [openCats, setOpenCats] = useState<Set<string>>(() => new Set());
+  const toggleCat = useCallback((id: string) => {
+    setOpenCats((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
   const csidRef = useRef<string>(crypto.randomUUID());
   const sentRef = useRef(false); // csid already used for a request
   const cameraRef = useRef<HTMLInputElement>(null);
@@ -681,21 +692,48 @@ export function WriteoffForm() {
             </p>
           ) : null}
 
-          {(categories ?? []).map((cat) => (
-            <div key={cat.category_id} className="card mb-3 p-3">
-              <div className="mb-1 px-1 text-[11px] font-bold uppercase tracking-wide text-ink-500">
-                {cat.category_name}
+          {(categories ?? []).map((cat) => {
+            const isOpen = openCats.has(cat.category_id);
+            const picked = cat.items.filter((i) => (qty[i.product_id] ?? 0) > 0);
+            const pickedQty = picked.reduce((acc, i) => acc + (qty[i.product_id] ?? 0), 0);
+            return (
+              <div key={cat.category_id} className="card mb-3 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => toggleCat(cat.category_id)}
+                  className="flex min-h-[48px] w-full items-center justify-between gap-2 px-4 py-3 text-left"
+                  aria-expanded={isOpen}
+                >
+                  <span className="text-[13px] font-bold uppercase tracking-wide text-ink-700">{cat.category_name}</span>
+                  <span className="flex flex-shrink-0 items-center gap-2">
+                    {picked.length > 0 ? (
+                      <span className="pill bg-brand-50 text-brand-600">
+                        {picked.length} поз. · {pickedQty} шт
+                      </span>
+                    ) : (
+                      <span className="pill bg-elev2 text-ink-700">{cat.items.length}</span>
+                    )}
+                    <ChevronDownIcon
+                      size={18}
+                      className={`text-ink-500 transition-transform ${isOpen ? "rotate-180" : ""}`}
+                    />
+                  </span>
+                </button>
+                {isOpen ? (
+                  <div className="border-t border-ink-300/15 px-3 pb-2 pt-1">
+                    {cat.items.map((item) => (
+                      <WriteoffStepper
+                        key={item.product_id}
+                        item={item}
+                        value={qty[item.product_id] ?? 0}
+                        onChange={(v) => setItemQty(item.product_id, v)}
+                      />
+                    ))}
+                  </div>
+                ) : null}
               </div>
-              {cat.items.map((item) => (
-                <WriteoffStepper
-                  key={item.product_id}
-                  item={item}
-                  value={qty[item.product_id] ?? 0}
-                  onChange={(v) => setItemQty(item.product_id, v)}
-                />
-              ))}
-            </div>
-          ))}
+            );
+          })}
 
           <div className="card mb-3 p-3">
             <div className="mb-2 flex items-baseline justify-between px-1">

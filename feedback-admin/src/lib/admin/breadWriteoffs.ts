@@ -3,6 +3,7 @@
  * KPIs and per-product totals. Read-only; cancelling a write-off is done by
  * hand in Poster.
  */
+import { isWriteoffProductHidden } from "@/lib/writeoffHidden";
 
 /** `cancelled` — a failed act the seller dropped; nothing exists in Poster. */
 export type BreadActStatus = "posting" | "posted" | "failed" | "uncertain" | "cancelled";
@@ -56,7 +57,13 @@ export function summarizeBreadActs(all: BreadActRow[]): BreadSummary {
   const rows = all.filter((r) => r.status !== "cancelled");
   const real = rows.filter((r) => r.status === "posted" && !r.dry_run);
   const products = new Map<string, number>();
-  for (const r of real) for (const l of r.lines) products.set(l.name, (products.get(l.name) ?? 0) + l.num);
+  for (const r of real) {
+    for (const l of r.lines) {
+      // Parked products are not listed in the per-product summary (act lines keep them).
+      if (isWriteoffProductHidden(l.product_id)) continue;
+      products.set(l.name, (products.get(l.name) ?? 0) + l.num);
+    }
+  }
   return {
     acts: rows.length,
     posted_qty: real.reduce((acc, r) => acc + r.total_qty, 0),
