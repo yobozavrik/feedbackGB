@@ -58,6 +58,8 @@ export interface ActRow {
   last_error: string | null;
   created_at: string;
   posted_at: string | null;
+  /** Last change of the row (attempt time for the 60 s retry pause). */
+  updated_at?: string;
 }
 
 export type ActPatch = Partial<
@@ -81,11 +83,17 @@ export interface PosterMoveSummary {
   from_storage: number;
   to_storage: number;
   deleted: boolean;
+  /** Poster comment (our movings carry «акт XXXXXXXX»). */
+  comment?: string;
 }
 
 export interface WriteoffDeps {
   repo: {
     update(id: string, patch: ActPatch): Promise<void>;
+    /** Fresh row (receipt check after the final update). */
+    read(id: string): Promise<ActRow | null>;
+    /** act_code of ANOTHER act already holding this Poster moving, else null. */
+    movingTakenBy(movingId: number, exceptActId: string): Promise<string | null>;
   };
   photos: {
     download(path: string): Promise<Uint8Array | null>;
@@ -116,13 +124,18 @@ export interface ProcessResult {
   dry_run: boolean;
   telegram: "sent" | "skipped" | "failed";
   /** Short machine code for the client when status is not `posted`. */
-  error?: "poster_rejected" | "poster_uncertain" | "check_failed";
+  error?: "poster_rejected" | "poster_uncertain" | "check_failed" | "route_conflict" | "dry_run_blocked";
   /**
    * Read-back of the created moving (chain check 5): true = Poster holds
    * exactly this act, false = it differs, null = not checked (dry run) or
    * Poster could not be read back.
    */
   verified?: boolean | null;
+  /**
+   * Why a posted act is not verified (stored as last_error, except the
+   * receipt which is only logged and reported): null = accepted.
+   */
+  acceptance?: "readback_mismatch" | "readback_unavailable" | "route_not_unique" | "receipt_mismatch" | null;
 }
 
 // ---------------------------------------------------------------- helpers --
@@ -249,52 +262,121 @@ export function movingBody(act: ActRow, comment: string): Record<string, string>
   return body;
 }
 
+/** One active moving on an act's route (store storage → «Списання ХЛІБА») that day. */
+export interface RouteMove {
+  moving_id: number;
+  /** From getMove with timezone=client: "YYYY-MM-DD HH:MM:SS". */
+  date: string;
+  /** Pieces in the moving. */
+  qty: number;
+  /** Our act code when the Poster comment carries one; null = made by hand in Poster. */
+  act_code: string | null;
+  /** Identical to the act: same minute, storages, product → pieces, all products. */
+  exact: boolean;
+}
+
+const ACT_CODE_IN_COMMENT = /акт ([0-9A-F]{8})/;
+const MAX_ROUTE_MOVES = 20;
+
 /**
- * Looks for a moving this act may already have created (a previous attempt
- * timed out, or Poster answered `success:0` / an error — our other nightly Poster
- * movings saw both, and only reading the route tells "created" from "not created").
- * Poster returns no comment, so the match is: same storages, not deleted,
- * and getMove (timezone=client) gives the act's minute and identical
- * product → pieces lines. getMoves shows times shifted by the account
- * timezone (+1 h observed), so it only narrows by day; the minute comes
- * from getMove. Returns the moving id, null when there is none, throws when
- * Poster cannot be read (the act then stays `uncertain`).
+ * Reads the act's route for its Kyiv day (as the nightly Poster movings: "read before / after
+ * every write"): every moving store storage → 54 that getMoves lists, each
+ * re-read with getMove(timezone=client) — getMoves shows times shifted by the
+ * account timezone and has no delete flag. A moving Poster no longer knows
+ * (error 32 after deletion) or marks deleted is skipped. Throws when Poster
+ * cannot be read: callers then stop, never write blind.
  */
-export async function findExistingMoving(act: ActRow, poster: WriteoffDeps["poster"]): Promise<number | null> {
+export async function readRoute(
+  act: Pick<ActRow, "moving_date" | "from_storage_id" | "to_storage_id" | "lines">,
+  poster: Pick<WriteoffDeps["poster"], "listMoves" | "getMove">,
+): Promise<RouteMove[]> {
   const day = act.moving_date.slice(0, 10);
   const nextDay = new Date(Date.parse(`${day}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-  const moves = await poster.listMoves(day);
-  const candidates = moves.filter(
+  const listed = (await poster.listMoves(day)).filter(
     (m) =>
       !m.deleted &&
       (String(m.date).startsWith(day) || String(m.date).startsWith(nextDay)) &&
       Number(m.from_storage) === act.from_storage_id &&
       Number(m.to_storage) === act.to_storage_id,
   );
-  for (const c of candidates.slice(0, 15)) {
-    const move = await poster.getMove(c.moving_id);
-    if (move && checkMovingReadback(act, move)) return c.moving_id;
+  if (listed.length > MAX_ROUTE_MOVES) throw new Error("route_too_many_moves");
+  const out: RouteMove[] = [];
+  for (const m of listed) {
+    const move = await poster.getMove(m.moving_id);
+    if (!move || move.deleted || !move.date.startsWith(day)) continue;
+    out.push({
+      moving_id: m.moving_id,
+      date: move.date,
+      qty: move.lines.reduce((acc, l) => acc + l.num, 0),
+      act_code: ACT_CODE_IN_COMMENT.exec(m.comment ?? "")?.[1] ?? null,
+      exact: move.moving_id === m.moving_id && checkMovingReadback(act, move),
+    });
   }
-  return null;
+  return out;
+}
+
+/** The moving of `act` if Poster already has it (exactly one identical moving), else null. */
+export async function findExistingMoving(act: ActRow, poster: WriteoffDeps["poster"]): Promise<number | null> {
+  const exact = (await readRoute(act, poster)).filter((m) => m.exact);
+  return exact.length === 1 ? exact[0].moving_id : null;
+}
+
+/** last_error codes left by an attempt that sent (or may have sent) a POST to Poster. */
+export const POST_ATTEMPT_ERRORS = new Set(["poster_rejected", "poster_uncertain", "stuck_posting"]);
+
+export interface ProcessOptions {
+  /**
+   * The route already had movings this day and an admin confirmed a second
+   * write-off at submit time; such movings then do not stop the act.
+   */
+  allowForeign?: boolean;
 }
 
 // ------------------------------------------------------------- engine ------
 
 /**
- * Runs one claimed act (status already `posting`) to a final state.
- * `previous` is the status before this attempt: `uncertain` or `failed` forces
- * a Poster lookup before any create. `photoBytes` avoids a re-download on first post.
+ * Runs one claimed act (status already `posting`) to a final state, with the
+ * same ring of reads as the nightly Poster movings:
+ *   before the POST  — route read: our identical moving → adopt (no POST);
+ *                      more than one, or a foreign moving → stop, operator;
+ *   the POST         — exactly one createMoving; only success:1 + id > 0 counts;
+ *   after a failure  — route read again: the moving exists after all → adopt;
+ *   after the POST   — getMove (id, minute, storages, lines, type 2, not
+ *                      deleted) + route read (exactly one moving, it is ours);
+ *   receipt          — the stored row is read back (posted, same moving id).
  */
 export async function processAct(
   act: ActRow,
   previous: ActStatus | "new",
   deps: WriteoffDeps,
   photoBytes?: Uint8Array,
+  opts: ProcessOptions = {},
 ): Promise<ProcessResult> {
   let movingId: number | null = null;
   let verified: boolean | null = null;
+  let acceptance: ProcessResult["acceptance"] = null;
+
+  const stop = async (
+    status: "failed" | "uncertain",
+    error: NonNullable<ProcessResult["error"]>,
+  ): Promise<ProcessResult> => {
+    await deps.repo.update(act.id, { status, last_error: error });
+    return { status, moving_id: null, dry_run: false, telegram: "skipped", error };
+  };
 
   if (deps.dryRun) {
+    // A real attempt may already have written to Poster: a dry run must not
+    // paper over it with «posted (dry)». Only never-attempted acts pass.
+    if (previous !== "new" && act.last_error !== "photo_upload_failed") {
+      await deps.repo.update(act.id, { status: previous === "failed" ? "failed" : "uncertain" });
+      return {
+        status: previous === "failed" ? "failed" : "uncertain",
+        moving_id: null,
+        dry_run: true,
+        telegram: "skipped",
+        error: "dry_run_blocked",
+      };
+    }
     await deps.repo.update(act.id, {
       status: "posted",
       dry_run: true,
@@ -303,55 +385,72 @@ export async function processAct(
       last_error: null,
     });
   } else {
-    let alreadyCreated: number | null = null;
-    // Any earlier attempt (unknown outcome or even an explicit Poster error)
-    // → read the route first; never create blind on a retry.
-    if (previous === "uncertain" || previous === "failed") {
-      try {
-        alreadyCreated = await findExistingMoving(act, deps.poster);
-      } catch {
-        await deps.repo.update(act.id, { status: "uncertain", last_error: "check_failed" });
-        return { status: "uncertain", moving_id: null, dry_run: false, telegram: "skipped", error: "check_failed" };
-      }
+    // 1. Route before the write.
+    let route: RouteMove[];
+    try {
+      route = await readRoute(act, deps.poster);
+    } catch {
+      return stop(previous === "uncertain" ? "uncertain" : "failed", "check_failed");
+    }
+    const exact = route.filter((m) => m.exact);
+    const foreign = route.filter((m) => !m.exact);
+    if (exact.length > 1 || (foreign.length > 0 && !opts.allowForeign)) {
+      return stop("uncertain", "route_conflict");
     }
 
-    if (alreadyCreated != null) {
-      movingId = alreadyCreated;
+    if (exact.length === 1) {
+      // 2a. Already in Poster (earlier attempt went through): adopt, no POST.
+      if (await deps.repo.movingTakenBy(exact[0].moving_id, act.id)) return stop("uncertain", "route_conflict");
+      movingId = exact[0].moving_id;
     } else {
+      // 2b. Exactly one POST.
       const comment = buildMovingComment(deps.storeName, act.act_code, deps.linkFor(act.id));
+      let failure: { status: "failed" | "uncertain"; error: "poster_rejected" | "poster_uncertain" } | null = null;
       try {
         movingId = await deps.poster.createMoving(movingBody(act, comment));
+        // `{"success":0,"response":null}` or no id: outcome unknown.
+        if (movingId == null) failure = { status: "uncertain", error: "poster_uncertain" };
       } catch (err) {
-        if (isDefinitePosterRejection(err)) {
-          await deps.repo.update(act.id, { status: "failed", last_error: "poster_rejected" });
-          return { status: "failed", moving_id: null, dry_run: false, telegram: "skipped", error: "poster_rejected" };
-        }
-        await deps.repo.update(act.id, { status: "uncertain", last_error: "poster_uncertain" });
-        return { status: "uncertain", moving_id: null, dry_run: false, telegram: "skipped", error: "poster_uncertain" };
+        failure = isDefinitePosterRejection(err)
+          ? { status: "failed", error: "poster_rejected" }
+          : { status: "uncertain", error: "poster_uncertain" };
       }
-      // No moving id in a "successful" answer: Poster's `{"success":0,
-      // "response":null}` glitch. Never mark such an act posted.
-      if (movingId == null) {
-        await deps.repo.update(act.id, { status: "uncertain", last_error: "poster_uncertain" });
-        return { status: "uncertain", moving_id: null, dry_run: false, telegram: "skipped", error: "poster_uncertain" };
+      if (failure) {
+        // 3. First read after a failed POST: did the moving appear anyway?
+        try {
+          const after = (await readRoute(act, deps.poster)).filter((m) => m.exact);
+          if (after.length === 1 && !(await deps.repo.movingTakenBy(after[0].moving_id, act.id))) {
+            movingId = after[0].moving_id;
+          } else {
+            return stop(failure.status, failure.error);
+          }
+        } catch {
+          return stop("uncertain", "poster_uncertain");
+        }
       }
     }
 
-    // Chain check 5: read the moving back and compare it with the act. The
-    // moving already exists, so a mismatch cannot be undone here — it is
-    // recorded (last_error) for the admin list and the caption.
-    let readback: "readback_mismatch" | "readback_unavailable" | null = null;
-    if (movingId == null) {
-      readback = "readback_unavailable";
-    } else {
-      try {
-        const move = await deps.poster.getMove(movingId);
-        readback = move == null ? "readback_unavailable" : checkMovingReadback(act, move) ? null : "readback_mismatch";
-      } catch {
+    // 4. Acceptance of the moving (read-back) and of the route.
+    let readback: "readback_mismatch" | "readback_unavailable" | "route_not_unique" | null = null;
+    try {
+      const move = await deps.poster.getMove(movingId!);
+      if (move == null) {
         readback = "readback_unavailable";
+      } else if (move.moving_id !== movingId || !checkMovingReadback(act, move)) {
+        readback = "readback_mismatch";
+      } else {
+        const after = await readRoute(act, deps.poster);
+        const mine = after.filter((m) => m.moving_id === movingId && m.exact);
+        const otherExact = after.filter((m) => m.exact && m.moving_id !== movingId);
+        const otherForeign = after.filter((m) => !m.exact && m.moving_id !== movingId);
+        if (mine.length !== 1 || otherExact.length > 0 || (otherForeign.length > 0 && !opts.allowForeign)) {
+          readback = "route_not_unique";
+        }
       }
+    } catch {
+      readback = "readback_unavailable";
     }
-    verified = readback === null ? true : readback === "readback_mismatch" ? false : null;
+    verified = readback === null ? true : readback === "readback_unavailable" ? null : false;
 
     await deps.repo.update(act.id, {
       status: "posted",
@@ -359,10 +458,23 @@ export async function processAct(
       posted_at: deps.now().toISOString(),
       last_error: readback,
     });
+
+    acceptance = readback;
+    // 5. Receipt: the stored row says what we just wrote.
+    try {
+      const stored = await deps.repo.read(act.id);
+      if (!stored || stored.status !== "posted" || stored.poster_moving_id !== movingId) {
+        console.error(`[writeoff] receipt mismatch act=${act.act_code} moving=${movingId}`);
+        verified = false;
+        acceptance = "receipt_mismatch";
+      }
+    } catch {
+      console.error(`[writeoff] receipt unreadable act=${act.act_code} moving=${movingId}`);
+    }
   }
 
   const telegram = await notifyTelegram(act, movingId, deps, photoBytes);
-  return { status: "posted", moving_id: movingId, dry_run: deps.dryRun, telegram, verified };
+  return { status: "posted", moving_id: movingId, dry_run: deps.dryRun, telegram, verified, acceptance };
 }
 
 /** Sends the act photo to the report group. Never throws, never blocks the act. */

@@ -49,6 +49,13 @@ interface TodayAct {
   created_at: string;
   total_qty: number;
 }
+/** A moving store → «Списання ХЛІБА» already in Poster today. */
+interface RouteMoveInfo {
+  moving_id: number;
+  time: string;
+  qty: number;
+  act_code: string | null;
+}
 interface Photo {
   dataUrl: string;
   blob: Blob;
@@ -75,6 +82,36 @@ const PHOTO_MAX_BYTES = 280 * 1024;
 const PHOTO_MAX_DIMENSION = 1600;
 
 const ERROR_TEXT: Record<string, { title: string; text: string; canRetry: boolean }> = {
+  route_has_moving_today: {
+    title: "Сьогодні вже є списання в Poster",
+    text: "З цього магазину на «Списання ХЛІБА» сьогодні вже проведено переміщення. Друге списання за день — тільки через адміністратора.",
+    canRetry: false,
+  },
+  open_act_exists: {
+    title: "Є незавершений акт",
+    text: "Спершу завершіть або скасуйте попередній акт у «Мої акти».",
+    canRetry: false,
+  },
+  route_conflict: {
+    title: "Зупинено: у Poster інше переміщення",
+    text: "На маршруті магазин → «Списання ХЛІБА» є переміщення, яке не збігається з актом. Акт збережено, нічого не записано. Зверніться до адміністратора.",
+    canRetry: false,
+  },
+  retry_too_soon: {
+    title: "Зачекайте хвилину",
+    text: "Перед повтором ще раз перевіримо Poster — повторіть приблизно за хвилину.",
+    canRetry: true,
+  },
+  moving_exists: {
+    title: "Переміщення вже є в Poster",
+    text: "Цей акт скасувати не можна — його переміщення знайдено. Натисніть «Повторити», щоб завершити акт.",
+    canRetry: true,
+  },
+  dry_run_blocked: {
+    title: "Сухий прогін увімкнено",
+    text: "Цей акт уже пробували провести в Poster. Повторіть після вимкнення сухого прогону.",
+    canRetry: false,
+  },
   poster_rejected: {
     title: "Poster не прийняв переміщення",
     text: "Акт і фото збережено. Спробуйте ще раз — другого переміщення не буде.",
@@ -223,6 +260,9 @@ export function WriteoffForm() {
   const [leftStatus, setLeftStatus] = useState<string>("ok");
   const [chainError, setChainError] = useState<string | null>(null);
   const [today, setToday] = useState<TodayAct[]>([]);
+  const [routeToday, setRouteToday] = useState<RouteMoveInfo[] | null>(null);
+  const [canConfirmSecond, setCanConfirmSecond] = useState(false);
+  const [confirmSecond, setConfirmSecond] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [qty, setQty] = useState<Record<number, number>>({});
@@ -288,11 +328,16 @@ export function WriteoffForm() {
         left_status?: string;
         chain_error?: string | null;
         today?: TodayAct[];
+        route_today?: RouteMoveInfo[] | null;
+        can_confirm_second?: boolean;
       };
       setCategories(data.categories);
       setLeftStatus(data.left_status ?? "ok");
       setChainError(data.chain_error ?? null);
       setToday(data.today ?? []);
+      setRouteToday(data.route_today ?? null);
+      setCanConfirmSecond(!!data.can_confirm_second);
+      setConfirmSecond(false);
     } catch {
       setLoadError("Не вдалося завантажити каталог. Перевірте зв'язок і спробуйте ще раз.");
     } finally {
@@ -314,8 +359,17 @@ export function WriteoffForm() {
   const store = stores?.find((s) => s.id === selected) ?? null;
   // The server refuses an act when the chain (spot → storage → «Списання
   // ХЛІБА») fails or Poster cannot be read — do not let the seller fill it in.
+  // Like the server: a moving store → 54 already in Poster today stops the
+  // act; only an admin may confirm a second write-off of the day.
+  const routeBusy = (routeToday?.length ?? 0) > 0;
   const canContinue =
-    selected != null && chosen.length > 0 && photo != null && !photoBusy && leftStatus === "ok";
+    selected != null &&
+    chosen.length > 0 &&
+    photo != null &&
+    !photoBusy &&
+    leftStatus === "ok" &&
+    routeToday != null &&
+    (!routeBusy || (canConfirmSecond && confirmSecond));
 
   const setItemQty = useCallback(
     (productId: number, value: number) => {
@@ -360,6 +414,7 @@ export function WriteoffForm() {
       form.set("store_id", String(selected));
       form.set("client_submission_id", csidRef.current);
       form.set("items", JSON.stringify(chosen.map((it) => ({ product_id: it.product_id, num: it.num }))));
+      if (routeBusy && canConfirmSecond && confirmSecond) form.set("confirm_second", "1");
       const ext = photo.blob.type === "image/webp" ? "webp" : "jpg";
       form.set("photo", photo.blob, `writeoff.${ext}`);
       try {
@@ -372,18 +427,19 @@ export function WriteoffForm() {
     };
 
     try {
-      let res = await send();
-      // Outcome unknown → the server looks the moving up before creating it.
-      if (res && res.body.status === "uncertain" && res.body.error === "poster_uncertain") {
-        setResult({ kind: "checking", title: "Перевіряємо в Poster…", text: "Чи акт уже проведено. Це займе кілька секунд." });
-        await new Promise((r) => setTimeout(r, 3000));
-        res = await send();
-      }
+      // One request. After an unknown outcome the server has already read the
+      // route once; the next try («Повторити», ≥ 1 min later) reads it again.
+      const res = await send();
       if (!res) {
         setResult(errorView("network"));
         return;
       }
       const b = res.body;
+      if (b.error === "route_has_moving_today" && Array.isArray(b.existing)) {
+        setRouteToday(b.existing as RouteMoveInfo[]);
+        setCanConfirmSecond(!!b.can_confirm);
+        setConfirmSecond(false);
+      }
       if (res.status === 200 && b.ok) {
         setResult({
           kind: "success",
@@ -405,7 +461,7 @@ export function WriteoffForm() {
     } finally {
       setSubmitting(false);
     }
-  }, [selected, photo, chosen, submitting, total]);
+  }, [selected, photo, chosen, submitting, total, routeBusy, canConfirmSecond, confirmSecond]);
 
   /**
    * «Скасувати й змінити»: a failed act (Poster rejected it) is cancelled on
@@ -745,6 +801,30 @@ export function WriteoffForm() {
               <div>
                 <span className="callout-title">{ERROR_TEXT[chainError ?? ""]?.title ?? "Магазин не зіставлено з Poster"}</span>
                 {ERROR_TEXT[chainError ?? ""]?.text ?? "Списання для цього магазину зараз неможливе. Зверніться до адміністратора."}
+              </div>
+            </div>
+          ) : leftStatus === "ok" && routeBusy ? (
+            <div className="callout callout-danger mb-3">
+              <AlertTriangleIcon size={18} className="callout-icon" />
+              <div className="flex-1">
+                <span className="callout-title">Сьогодні вже є списання в Poster</span>
+                {(routeToday ?? []).map((m) => (
+                  <div key={m.moving_id}>
+                    №{m.moving_id} о {m.time} · {m.qty} шт · {m.act_code ? `акт ${m.act_code}` : "внесено вручну в Poster"}
+                  </div>
+                ))}
+                {canConfirmSecond ? (
+                  <label className="mt-2 flex items-center gap-2 font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={confirmSecond}
+                      onChange={(e) => setConfirmSecond(e.target.checked)}
+                    />
+                    Підтверджую друге списання за день (це інший хліб)
+                  </label>
+                ) : (
+                  <div className="mt-1">Друге списання за день — тільки через адміністратора.</div>
+                )}
               </div>
             </div>
           ) : leftStatus !== "ok" ? (

@@ -60,6 +60,8 @@ export interface ParsedSubmission {
   csid: string;
   items: Array<{ product_id: number; num: number }>;
   photo: { bytes: Uint8Array; mime: string };
+  /** Admin's explicit «second write-off today» after seeing the existing movings. */
+  confirmSecond: boolean;
 }
 
 export type SubmissionError =
@@ -137,5 +139,5 @@ export async function parseSubmission(form: FormData): Promise<ParsedSubmission 
   const type = sniffImage(bytes);
   if (!type) return { error: "invalid_photo_type" };
 
-  return { storeId, csid, items, photo: { bytes, mime: type.mime } };
+  return { storeId, csid, items, photo: { bytes, mime: type.mime }, confirmSecond: form.get("confirm_second") === "1" };
 }

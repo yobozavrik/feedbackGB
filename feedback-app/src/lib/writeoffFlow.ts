@@ -17,7 +17,9 @@ import {
   computeLines,
   kyivMovingDate,
   photoPathFor,
+  POST_ATTEMPT_ERRORS,
   processAct,
+  readRoute,
   type ActRow,
   type ActStatus,
   type ProcessResult,
@@ -28,6 +30,7 @@ import {
   claimAct,
   findActBy,
   insertAct,
+  openActsOfStore,
   updateAct,
   uploadActPhoto,
 } from "./writeoffRuntime";
@@ -56,8 +59,13 @@ export function actPayload(act: ActRow, result?: ProcessResult): Record<string, 
     telegram: result?.telegram ?? (act.tg_notified_at ? "sent" : "skipped"),
     // Read-back of the Poster moving: true = matches the act, false = differs.
     verified: result?.verified ?? (act.status === "posted" && !act.dry_run && act.poster_moving_id != null
-      ? act.last_error === "readback_mismatch" ? false : act.last_error === "readback_unavailable" ? null : true
+      ? act.last_error === "readback_mismatch" || act.last_error === "route_not_unique"
+        ? false
+        : act.last_error === "readback_unavailable" ? null : true
       : null),
+    // A fresh result speaks for itself: a posted retry must not show the
+    // previous attempt's error.
+    last_error: result ? (result.error ?? result.acceptance ?? null) : act.last_error,
     total_qty: act.total_qty,
     positions: act.lines.length,
     over_stock_count: act.over_stock_count,
@@ -117,6 +125,9 @@ function chainFail(error: ChainError, productId?: number): FlowResult {
   return fail(409, error, productId != null ? { product_id: productId } : {});
 }
 
+const STALE_POSTING_MS = 10 * 60_000;
+const RETRY_PAUSE_MS = 60_000;
+
 function resultToFlow(act: ActRow, result: ProcessResult): FlowResult {
   if (result.status === "posted") return { status: 200, body: { ok: true, ...actPayload(act, result) } };
   // failed = Poster said no (retry safe); uncertain = outcome unknown (retry looks it up first)
@@ -147,10 +158,23 @@ export async function retryAct(
     if (!store) return fail(403, "forbidden");
 
     if (act.status === "posted") return { status: 200, body: { ok: true, duplicate: true, ...actPayload(act) } };
-    if (act.status === "posting") return fail(409, "in_progress", actPayload(act));
     if (act.status === "cancelled") return fail(409, "cancelled", actPayload(act));
+    // A request that died mid-flight leaves `posting`; after 10 min it is
+    // handled like an unknown outcome (route read first), not left hanging
+    // until the nightly maintenance.
+    const sinceChange = Date.now() - Date.parse(act.updated_at ?? act.created_at);
+    if (act.status === "posting" && !(sinceChange > STALE_POSTING_MS)) return fail(409, "in_progress", actPayload(act));
+    // "Not created" needs two route reads at least a minute apart: the first
+    // ran right after the failed POST, this retry is the second.
+    if (POST_ATTEMPT_ERRORS.has(act.last_error ?? "") && sinceChange < RETRY_PAUSE_MS) {
+      return fail(409, "retry_too_soon", {
+        ...actPayload(act),
+        retry_after_s: Math.ceil((RETRY_PAUSE_MS - sinceChange) / 1000),
+      });
+    }
 
-    const previous = act.status as ActStatus;
+    const claimFrom = act.status as ActStatus;
+    const previous: ActStatus = act.status === "posting" ? "uncertain" : (act.status as ActStatus);
     // The picture never reached storage on the first attempt: re-upload it now
     // (same path) or refuse — Poster must never get an act without its photo.
     const needsPhoto = act.last_error === "photo_upload_failed";
@@ -164,7 +188,7 @@ export async function retryAct(
       toStorage: act.to_storage_id,
     });
     if (!chain.ok) return { status: chain.flow.status, body: { ...chain.flow.body, ...actPayload(act) } };
-    if (!(await claimAct(db, act, previous))) return fail(409, "in_progress", actPayload(act));
+    if (!(await claimAct(db, act, claimFrom))) return fail(409, "in_progress", actPayload(act));
 
     if (needsPhoto && photo && !(await uploadActPhoto(db, act.photo_path, photo.bytes, photo.mime))) {
       await updateAct(db, act.id, { status: previous, last_error: "photo_upload_failed" });
@@ -181,17 +205,30 @@ export async function retryAct(
 }
 
 /**
- * «Скасувати» a failed act: Poster rejected it (or the photo never got stored),
- * so no moving exists and dropping it is safe. `uncertain` acts are refused —
- * their moving may exist in Poster; they must be retried (looked up) instead.
+ * «Скасувати» an act that has no moving: `failed` (Poster rejected it, or the
+ * photo never got stored), or — admin only — `uncertain` stopped on a route
+ * conflict after the admin sorted it out in Poster. Before cancelling, the
+ * route is read: if Poster has this act's moving after all, it is refused.
  */
-export async function cancelAct(db: Db, actor: WriteoffActor, act: ActRow): Promise<FlowResult> {
+export async function cancelAct(db: Db, actor: WriteoffActor, act: ActRow, token?: string): Promise<FlowResult> {
   try {
     if (act.created_by !== actor.uid && !actor.isAdmin) return fail(403, "forbidden");
-    if (!actor.stores.some((s) => s.id === act.store_id)) return fail(403, "forbidden");
+    const store = actor.stores.find((s) => s.id === act.store_id);
+    if (!store) return fail(403, "forbidden");
     if (act.status === "cancelled") return { status: 200, body: { ok: true, ...actPayload(act) } };
-    if (act.status !== "failed") return fail(409, "not_cancellable", actPayload(act));
-    if (!(await cancelActRow(db, act.id, actor.uid))) return fail(409, "in_progress", actPayload(act));
+    const adminConflict = actor.isAdmin && act.status === "uncertain" && act.last_error === "route_conflict";
+    if (act.status !== "failed" && !adminConflict) return fail(409, "not_cancellable", actPayload(act));
+    if (token && !act.dry_run) {
+      let exists: boolean;
+      try {
+        const route = await readRoute(act, buildWriteoffDeps(db, token, store.name).poster);
+        exists = route.some((m) => m.exact);
+      } catch {
+        return fail(502, "poster_unavailable", actPayload(act));
+      }
+      if (exists) return fail(409, "moving_exists", actPayload(act));
+    }
+    if (!(await cancelActRow(db, act.id, actor.uid, act.status as "failed" | "uncertain"))) return fail(409, "in_progress", actPayload(act));
     return { status: 200, body: { ok: true, ...actPayload({ ...act, status: "cancelled" }) } };
   } catch (err) {
     return mapThrown(err);
@@ -237,6 +274,11 @@ export async function submitAct(
     const existing = await findActBy(db, "client_submission_id", sub.csid);
     if (existing) return retryAct(db, token, actor, existing, sub.photo);
 
+    // An unresolved act of this store blocks a new one (it may still become a
+    // moving): finish it in «Мої акти» first.
+    const open = await openActsOfStore(db, sub.storeId);
+    if (open.length > 0) return fail(409, "open_act_exists", { open_acts: open });
+
     let catalog;
     try {
       catalog = writeoffCatalogMap(await getWriteoffCatalog(token));
@@ -255,8 +297,29 @@ export async function submitAct(
     const linesOk = checkLinesInStorage(lines, chain.ingredients);
     if (!linesOk.ok) return chainFail(linesOk.error, linesOk.product_id);
 
-    const id = randomUUID();
+    // Route of the day before anything is stored: a moving store → 54 already
+    // in Poster today (by hand or from the app) stops the act — a second
+    // write-off a day only with an admin's explicit confirmation.
     const movingDate = kyivMovingDate(now);
+    const deps = buildWriteoffDeps(db, token, store.name);
+    let route;
+    try {
+      route = await readRoute(
+        { moving_date: movingDate, from_storage_id: fromStorage, to_storage_id: chain.toStorage, lines },
+        deps.poster,
+      );
+    } catch {
+      return fail(502, "poster_unavailable");
+    }
+    const allowForeign = route.length > 0 && actor.isAdmin && sub.confirmSecond;
+    if (route.length > 0 && !allowForeign) {
+      return fail(409, "route_has_moving_today", {
+        existing: route.map((m) => ({ moving_id: m.moving_id, time: m.date.slice(11, 16), qty: m.qty, act_code: m.act_code })),
+        can_confirm: actor.isAdmin,
+      });
+    }
+
+    const id = randomUUID();
     const act: ActRow = {
       id,
       act_code: actCodeFor(id),
@@ -298,8 +361,7 @@ export async function submitAct(
       return fail(503, "photo_storage_failed", actPayload({ ...act, status: "failed" }));
     }
 
-    const deps = buildWriteoffDeps(db, token, store.name);
-    const result = await processAct(act, "new", deps, sub.photo.bytes);
+    const result = await processAct(act, "new", deps, sub.photo.bytes, { allowForeign });
     return resultToFlow(act, result);
   } catch (err) {
     return mapThrown(err);

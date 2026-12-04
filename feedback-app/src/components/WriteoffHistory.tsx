@@ -37,12 +37,18 @@ const RETRY_ERRORS: Record<string, string> = {
   photo_missing: "Фото не збереглося — створіть акт заново.",
   forbidden: "Немає доступу до цього магазину.",
   cancelled: "Акт скасовано.",
+  retry_too_soon: "Зачекайте хвилину — перед повтором ще раз перевіримо Poster.",
+  route_conflict: "Зупинено: у Poster на цьому маршруті інше переміщення. Зверніться до адміністратора.",
+  dry_run_blocked: "Увімкнено сухий прогін — повторіть після його вимкнення.",
+  poster_unavailable: "Poster недоступний. Спробуйте за хвилину.",
 };
 
 const CANCEL_ERRORS: Record<string, string> = {
   not_cancellable: "Цей акт уже не можна скасувати — оновіть сторінку.",
   in_progress: "Акт саме проводиться — спробуйте за хвилину.",
   forbidden: "Немає доступу до цього магазину.",
+  moving_exists: "Переміщення цього акта вже є в Poster — натисніть «Повторити».",
+  poster_unavailable: "Poster недоступний — не можемо перевірити, спробуйте за хвилину.",
 };
 
 function kyivDay(iso: string): string {

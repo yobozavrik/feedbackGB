@@ -38,7 +38,13 @@ export async function posterRequest<T>(
   } catch {
     throw new PosterApiError("poster_invalid_response");
   }
-  if (!body || typeof body !== "object" || body.error || !("response" in body)) {
+  if (body && typeof body === "object" && body.error) {
+    // Keep Poster's code (e.g. "32: move_id is undefined" for a deleted moving).
+    const raw = body as { error?: unknown; message?: unknown };
+    const code = typeof raw.error === "object" ? JSON.stringify(raw.error) : String(raw.error);
+    throw new PosterApiError("poster_invalid_response", `${code}: ${String(raw.message ?? "")}`.slice(0, 240));
+  }
+  if (!body || typeof body !== "object" || !("response" in body)) {
     throw new PosterApiError("poster_invalid_response");
   }
   return body.response as T;

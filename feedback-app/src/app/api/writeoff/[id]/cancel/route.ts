@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 import { getServerSupabase } from "@/lib/supabase";
+import { getPosterToken } from "@/lib/poster";
 import { isUuid, loadWriteoffActor } from "@/lib/writeoffAccess";
 import { findActBy } from "@/lib/writeoffRuntime";
 import { cancelAct } from "@/lib/writeoffFlow";
@@ -34,6 +35,7 @@ export async function POST(_req: Request, { params }: { params: { id: string } }
   }
   if (!act) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
-  const result = await cancelAct(db, actor, act);
+  // Token → the route is read before cancelling (refused if the moving exists).
+  const result = await cancelAct(db, actor, act, getPosterToken() ?? undefined);
   return NextResponse.json(result.body, { status: result.status });
 }

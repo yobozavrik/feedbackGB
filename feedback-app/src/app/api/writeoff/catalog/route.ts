@@ -13,8 +13,8 @@ import {
   type StorageIngredient,
 } from "@/lib/writeoffChecks";
 import { loadWriteoffActor } from "@/lib/writeoffAccess";
-import { kyivDayStart } from "@/lib/writeoffService";
-import { isMissingTable, WRITEOFF_TABLE } from "@/lib/writeoffRuntime";
+import { kyivDayStart, kyivMovingDate, readRoute, type RouteMove } from "@/lib/writeoffService";
+import { buildWriteoffDeps, isMissingTable, WRITEOFF_TABLE } from "@/lib/writeoffRuntime";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -64,6 +64,9 @@ export async function GET(req: Request) {
   let leftStatus: "ok" | "chain_error" | "poster_unavailable" = "ok";
   let chainError: ChainError | null = null;
   let ingredients: Map<number, StorageIngredient> | null = null;
+  // Movings store → «Списання ХЛІБА» already in Poster today (by hand or from
+  // the app): the form stops before anything is filled in (null = unknown).
+  let routeToday: RouteMove[] | null = null;
   try {
     const chain = checkStoreChain(await loadChainData(token), store);
     if (!chain.ok) {
@@ -71,6 +74,10 @@ export async function GET(req: Request) {
       chainError = chain.error;
     } else {
       ingredients = await loadStorageIngredients(chain.fromStorage, token);
+      routeToday = await readRoute(
+        { moving_date: kyivMovingDate(new Date()), from_storage_id: chain.fromStorage, to_storage_id: chain.toStorage, lines: [] },
+        buildWriteoffDeps(db, token, store.name).poster,
+      );
     }
   } catch {
     leftStatus = "poster_unavailable";
@@ -113,5 +120,7 @@ export async function GET(req: Request) {
     chain_error: chainError,
     today,
     today_status: todayStatus,
+    route_today: routeToday?.map((m) => ({ moving_id: m.moving_id, time: m.date.slice(11, 16), qty: m.qty, act_code: m.act_code })) ?? null,
+    can_confirm_second: actor.isAdmin,
   });
 }

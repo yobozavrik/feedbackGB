@@ -38,6 +38,8 @@ const STATUS_LABEL: Record<BreadActRow["status"], string> = {
 function statusLabel(row: BreadActRow): string {
   if (row.status === "posted" && row.dry_run) return "Сухий прогін";
   if (row.status === "posted" && row.last_error === "readback_mismatch") return "Проведено, розбіжність з Poster";
+  if (row.status === "posted" && row.last_error === "route_not_unique") return "Проведено, на маршруті кілька переміщень";
+  if (row.status === "uncertain" && row.last_error === "route_conflict") return "Зупинено: інше переміщення на маршруті";
   if (row.status === "posted" && row.last_error === "readback_unavailable") return "Проведено, не звірено";
   return STATUS_LABEL[row.status];
 }
@@ -48,9 +50,12 @@ function statusTag(row: BreadActRow) {
     // Chain check 5: the Poster moving was read back after creation.
     if (row.last_error === "readback_mismatch") return <Tag color="error">Розбіжність з Poster</Tag>;
     if (row.last_error === "readback_unavailable") return <Tag color="orange">Не звірено з Poster</Tag>;
+    // Acceptance also reads the route: exactly one moving that day, ours.
+    if (row.last_error === "route_not_unique") return <Tag color="error">Кілька переміщень на маршруті</Tag>;
     return <Tag color="success">Проведено</Tag>;
   }
   if (row.status === "failed") return <Tag color="error">Помилка Poster</Tag>;
+  if (row.status === "uncertain" && row.last_error === "route_conflict") return <Tag color="error">Зупинено: конфлікт маршруту</Tag>;
   if (row.status === "uncertain") return <Tag color="processing">Перевіряється</Tag>;
   if (row.status === "cancelled") return <Tag>Скасовано</Tag>;
   return <Tag>Проводиться</Tag>;
@@ -257,7 +262,7 @@ export function BreadWriteoffsWorkspace() {
               <Alert
                 type="error"
                 showIcon
-                message={`Розбіжність з Poster: ${summary.readback_mismatch} акт(ів) — переміщення в Poster відрізняється від акта (склад або позиції). Перевірте його в Poster вручну.`}
+                message={`Розбіжність з Poster: ${summary.readback_mismatch} акт(ів) — переміщення в Poster відрізняється від акта (склад або позиції) або на маршруті магазин → «Списання ХЛІБА» за день більше одного переміщення. Перевірте в Poster вручну.`}
               />
             ) : null}
             {summary.readback_unverified > 0 ? (

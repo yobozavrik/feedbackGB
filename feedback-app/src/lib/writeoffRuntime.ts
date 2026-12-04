@@ -3,7 +3,7 @@
  * + private bucket, Poster, Telegram). Server-only; the routes use this, the
  * unit tests use fakes instead (see writeoffService.ts).
  */
-import { posterPost, posterRequest } from "./poster";
+import { PosterApiError, posterPost, posterRequest } from "./poster";
 import { getPhotoRedirectBaseUrl } from "./dailyReport";
 import {
   buildWriteoffCaption,
@@ -64,7 +64,7 @@ function dbError(error: { code?: string }, fallback: string): Error {
 }
 
 export const ACT_COLUMNS =
-  "id, act_code, store_id, from_storage_id, to_storage_id, created_by, source, client_submission_id, status, dry_run, moving_date, poster_moving_id, lines, total_qty, over_stock_count, photo_path, photo_mime, photo_deleted_at, tg_message_id, tg_notified_at, tg_attempts, attempts, last_error, created_at, posted_at";
+  "id, act_code, store_id, from_storage_id, to_storage_id, created_by, source, client_submission_id, status, dry_run, moving_date, poster_moving_id, lines, total_qty, over_stock_count, photo_path, photo_mime, photo_deleted_at, tg_message_id, tg_notified_at, tg_attempts, attempts, last_error, created_at, posted_at, updated_at";
 
 export function normalizeAct(raw: Record<string, unknown>): ActRow {
   return {
@@ -115,16 +115,50 @@ export async function claimAct(db: Db, act: ActRow, previous: ActStatus): Promis
  * Cancels a `failed` act (compare-and-set: only from `failed`, so it can never
  * race a retry that already claimed the act). false = status changed meanwhile.
  */
-export async function cancelActRow(db: Db, id: string, by: string): Promise<boolean> {
+export async function cancelActRow(
+  db: Db,
+  id: string,
+  by: string,
+  from: "failed" | "uncertain" = "failed",
+): Promise<boolean> {
   const now = new Date().toISOString();
   const { data, error } = await db
     .from(WRITEOFF_TABLE)
     .update({ status: "cancelled", cancelled_at: now, cancelled_by: by, updated_at: now })
     .eq("id", id)
-    .eq("status", "failed")
+    .eq("status", from)
     .select("id");
   if (error) throw dbError(error, "db_update_failed");
   return Array.isArray(data) && data.length === 1;
+}
+
+/** act_code of another act that already holds this Poster moving, else null. */
+export async function movingTakenBy(db: Db, movingId: number, exceptActId: string): Promise<string | null> {
+  const { data, error } = await db
+    .from(WRITEOFF_TABLE)
+    .select("act_code")
+    .eq("poster_moving_id", movingId)
+    .neq("id", exceptActId)
+    .limit(1);
+  if (error) throw dbError(error, "db_read_failed");
+  return Array.isArray(data) && data.length > 0 ? String(data[0].act_code) : null;
+}
+
+/**
+ * Acts of a store that still need a decision (in flight, outcome unknown, or
+ * failed and not cancelled): a new act for that store waits until they are
+ * resolved, like a night with an unresolved document waits for the operator.
+ */
+export async function openActsOfStore(db: Db, storeId: number): Promise<Array<{ act_code: string; status: ActStatus }>> {
+  const { data, error } = await db
+    .from(WRITEOFF_TABLE)
+    .select("act_code, status")
+    .eq("store_id", storeId)
+    .in("status", ["posting", "uncertain", "failed"])
+    .order("created_at", { ascending: true })
+    .limit(10);
+  if (error) throw dbError(error, "db_read_failed");
+  return (data ?? []).map((r: { act_code: string; status: ActStatus }) => ({ act_code: r.act_code, status: r.status }));
 }
 
 export async function updateAct(db: Db, id: string, patch: ActPatch): Promise<void> {
@@ -167,8 +201,10 @@ type RawMove = {
   from_storage: number | string;
   to_storage: number | string;
   delete?: number | string;
+  comment?: string;
 };
 type RawMoveDetail = {
+  moving_id?: number | string;
   date?: string;
   delete?: number | string;
   deleted?: number | string;
@@ -182,7 +218,11 @@ export function buildWriteoffDeps(db: Db, token: string, storeName: string): Wri
   const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
   const chatId = writeoffTelegramChatId(dryRun);
   return {
-    repo: { update: (id, patch) => updateAct(db, id, patch) },
+    repo: {
+      update: (id, patch) => updateAct(db, id, patch),
+      read: (id) => findActBy(db, "id", id),
+      movingTakenBy: (movingId, exceptActId) => movingTakenBy(db, movingId, exceptActId),
+    },
     photos: { download: (path) => downloadActPhoto(db, path) },
     poster: {
       async createMoving(body) {
@@ -202,17 +242,26 @@ export function buildWriteoffDeps(db: Db, token: string, storeName: string): Wri
           from_storage: Number(m.from_storage),
           to_storage: Number(m.to_storage),
           deleted: String(m.delete ?? "0") === "1",
+          comment: typeof m.comment === "string" ? m.comment : "",
         }));
       },
       async getMove(movingId): Promise<PosterMoveDetail | null> {
-        const res = await posterRequest<RawMoveDetail[] | RawMoveDetail>(
-          "storage.getMove",
-          { move_id: String(movingId), timezone: "client" },
-          token,
-        );
+        let res: RawMoveDetail[] | RawMoveDetail;
+        try {
+          res = await posterRequest<RawMoveDetail[] | RawMoveDetail>(
+            "storage.getMove",
+            { move_id: String(movingId), timezone: "client" },
+            token,
+          );
+        } catch (err) {
+          // {"error":32,"message":"move_id is undefined"}: no such moving (deleted).
+          if (err instanceof PosterApiError && err.detail?.startsWith("32:")) return null;
+          throw err;
+        }
         const detail = Array.isArray(res) ? res[0] : res;
-        if (!detail || !Array.isArray(detail.ingredients)) return null;
+        if (!detail || !Array.isArray(detail.ingredients)) throw new Error("poster_invalid_move");
         return {
+          moving_id: Number(detail.moving_id),
           date: String(detail.date ?? ""),
           deleted: String(detail.delete ?? detail.deleted ?? "0") === "1",
           from_storage: Number(detail.from_storage),
