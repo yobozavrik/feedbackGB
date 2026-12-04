@@ -76,13 +76,11 @@ export type ActPatch = Partial<
 
 export interface PosterMoveSummary {
   moving_id: number;
+  /** As getMoves shows it: account timezone, observed +1 h vs Kyiv — compare the day only. */
   date: string;
   from_storage: number;
   to_storage: number;
-}
-export interface PosterMoveLine {
-  product_id: number;
-  num: number;
+  deleted: boolean;
 }
 
 export interface WriteoffDeps {
@@ -95,11 +93,9 @@ export interface WriteoffDeps {
   poster: {
     /** storage.createMoving → moving id. Throws PosterApiError. */
     createMoving(body: Record<string, string>): Promise<number | null>;
-    /** storage.getMoves for one Kyiv day (Poster ignores the filter; caller filters). */
+    /** storage.getMoves for one Kyiv day (dateFrom = dateTo = that day). */
     listMoves(day: string): Promise<PosterMoveSummary[]>;
-    /** storage.getMove → its lines (product id + quantity). */
-    getMoveLines(movingId: number): Promise<PosterMoveLine[] | null>;
-    /** storage.getMove → storages + typed lines, for the post-create read-back. */
+    /** storage.getMove (timezone=client) → date, storages, typed lines, deleted flag. */
     getMove(movingId: number): Promise<PosterMoveDetail | null>;
   };
   /** null = Telegram not configured for this run. */
@@ -233,46 +229,51 @@ export function buildMovingComment(storeName: string, actCode: string, link: str
 export function movingBody(act: ActRow, comment: string): Record<string, string> {
   const body: Record<string, string> = {
     "moving[date]": act.moving_date,
-    "moving[from_storage_id]": String(act.from_storage_id),
-    "moving[to_storage_id]": String(act.to_storage_id),
+    // Field names as in Poster's own request example (moving[from_storage]).
+    // The docs table says from_storage_id, but Poster answers
+    // {"error":34,"message":"from_storage is empty"} to that (checked live
+    // 2026-12-04 with non-existent storages, nothing was created).
+    "moving[from_storage]": String(act.from_storage_id),
+    "moving[to_storage]": String(act.to_storage_id),
     "moving[comment]": comment,
   };
-  // Verified against real movings to storage 54 (storage.getMove): every line
-  // is type 2 (товар) with id = product_id and num in pieces.
+  // Lines go by product_id in pieces. Write-side type codes differ from the
+  // read side: createMoving takes 1 = товар / тех.карта / полуфабрикат
+  // (4 = ингредиент, 5 = модификатор); getMove then reports bread as 2
+  // (производимая тех-карта). Sending 2 here is not a product.
   act.lines.forEach((l, i) => {
     body[`ingredient[${i}][id]`] = String(l.product_id);
-    body[`ingredient[${i}][type]`] = "2";
+    body[`ingredient[${i}][type]`] = "1";
     body[`ingredient[${i}][num]`] = String(l.num);
   });
   return body;
 }
 
 /**
- * Looks for a moving this act may already have created (the previous attempt
- * timed out). Poster returns no comment in getMoves/getMove, so the match is:
- * same minute + same storages + identical product quantities.
- * Returns the moving id, null when there is none, throws when Poster cannot
- * be read (the act then stays `uncertain`).
+ * Looks for a moving this act may already have created (a previous attempt
+ * timed out, or Poster answered `success:0` / an error — our other nightly Poster
+ * movings saw both, and only reading the route tells "created" from "not created").
+ * Poster returns no comment, so the match is: same storages, not deleted,
+ * and getMove (timezone=client) gives the act's minute and identical
+ * product → pieces lines. getMoves shows times shifted by the account
+ * timezone (+1 h observed), so it only narrows by day; the minute comes
+ * from getMove. Returns the moving id, null when there is none, throws when
+ * Poster cannot be read (the act then stays `uncertain`).
  */
 export async function findExistingMoving(act: ActRow, poster: WriteoffDeps["poster"]): Promise<number | null> {
-  const minute = act.moving_date.slice(0, 16);
-  const moves = await poster.listMoves(act.moving_date.slice(0, 10));
+  const day = act.moving_date.slice(0, 10);
+  const nextDay = new Date(Date.parse(`${day}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  const moves = await poster.listMoves(day);
   const candidates = moves.filter(
     (m) =>
-      String(m.date).slice(0, 16) === minute &&
+      !m.deleted &&
+      (String(m.date).startsWith(day) || String(m.date).startsWith(nextDay)) &&
       Number(m.from_storage) === act.from_storage_id &&
       Number(m.to_storage) === act.to_storage_id,
   );
-  const want = new Map(act.lines.map((l) => [l.product_id, l.num]));
-  for (const c of candidates.slice(0, 10)) {
-    const lines = await poster.getMoveLines(c.moving_id);
-    if (!lines) continue;
-    const got = new Map<number, number>();
-    for (const l of lines) got.set(l.product_id, (got.get(l.product_id) ?? 0) + l.num);
-    if (got.size !== want.size) continue;
-    let same = true;
-    for (const [pid, num] of want) if (Math.abs((got.get(pid) ?? -1) - num) > 1e-9) same = false;
-    if (same) return c.moving_id;
+  for (const c of candidates.slice(0, 15)) {
+    const move = await poster.getMove(c.moving_id);
+    if (move && checkMovingReadback(act, move)) return c.moving_id;
   }
   return null;
 }
@@ -281,8 +282,8 @@ export async function findExistingMoving(act: ActRow, poster: WriteoffDeps["post
 
 /**
  * Runs one claimed act (status already `posting`) to a final state.
- * `previous` is the status before this attempt: `uncertain` forces a Poster
- * lookup before any create. `photoBytes` avoids a re-download on first post.
+ * `previous` is the status before this attempt: `uncertain` or `failed` forces
+ * a Poster lookup before any create. `photoBytes` avoids a re-download on first post.
  */
 export async function processAct(
   act: ActRow,
@@ -303,7 +304,9 @@ export async function processAct(
     });
   } else {
     let alreadyCreated: number | null = null;
-    if (previous === "uncertain") {
+    // Any earlier attempt (unknown outcome or even an explicit Poster error)
+    // → read the route first; never create blind on a retry.
+    if (previous === "uncertain" || previous === "failed") {
       try {
         alreadyCreated = await findExistingMoving(act, deps.poster);
       } catch {
@@ -323,6 +326,12 @@ export async function processAct(
           await deps.repo.update(act.id, { status: "failed", last_error: "poster_rejected" });
           return { status: "failed", moving_id: null, dry_run: false, telegram: "skipped", error: "poster_rejected" };
         }
+        await deps.repo.update(act.id, { status: "uncertain", last_error: "poster_uncertain" });
+        return { status: "uncertain", moving_id: null, dry_run: false, telegram: "skipped", error: "poster_uncertain" };
+      }
+      // No moving id in a "successful" answer: Poster's `{"success":0,
+      // "response":null}` glitch. Never mark such an act posted.
+      if (movingId == null) {
         await deps.repo.update(act.id, { status: "uncertain", last_error: "poster_uncertain" });
         return { status: "uncertain", moving_id: null, dry_run: false, telegram: "skipped", error: "poster_uncertain" };
       }

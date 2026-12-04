@@ -81,8 +81,7 @@ function posterDeps() {
     poster: {
       createMoving: vi.fn(async () => { calls.push("poster.create"); return 189512; }),
       listMoves: vi.fn(async () => []),
-      getMoveLines: vi.fn(async () => null),
-      getMove: vi.fn(async () => ({ from_storage: 34, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 2 }] })),
+      getMove: vi.fn(async () => ({ date: "2026-12-03 18:42:00", deleted: false, from_storage: 34, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 2 }] })),
     },
     telegram: null,
     buildCaption: () => "c",
@@ -264,8 +263,13 @@ describe("verification chain (spot → storage → «Списання ХЛІБА
   });
 
   it("response of a real post carries the read-back verdict", async () => {
-    const res = await submitAct({}, "tok", seller, sub);
+    const res = await submitAct({}, "tok", seller, sub, new Date("2026-12-03T16:42:00Z"));
     expect(res.body).toMatchObject({ status: "posted", verified: true });
+  });
+
+  it("read-back at another minute than the act → verified=false", async () => {
+    const res = await submitAct({}, "tok", seller, sub, new Date("2026-12-03T16:50:00Z"));
+    expect(res.body).toMatchObject({ status: "posted", verified: false });
   });
 });
 

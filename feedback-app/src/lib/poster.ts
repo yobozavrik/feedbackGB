@@ -1,7 +1,8 @@
 const POSTER_API = "https://joinposter.com/api/";
 
 export class PosterApiError extends Error {
-  constructor(public code: string) {
+  /** Poster's own error code/message (e.g. "34: from_storage is empty"); never the token. */
+  constructor(public code: string, public detail?: string) {
     super(code);
   }
 }
@@ -95,9 +96,21 @@ export async function posterPost<T>(
     throw new PosterApiError("poster_invalid_response");
   }
   if (parsed && typeof parsed === "object" && parsed.error) {
-    throw new PosterApiError("poster_rejected");
+    const raw = parsed as { error?: unknown; message?: unknown };
+    const code = typeof raw.error === "object" ? JSON.stringify(raw.error) : String(raw.error);
+    const detail = `${code}: ${String(raw.message ?? "")}`.slice(0, 240);
+    // Without this the reason of a rejected write was lost (2026-12-04).
+    console.error(`[poster] ${method} rejected — ${detail}`);
+    throw new PosterApiError("poster_rejected", detail);
   }
   if (!parsed || typeof parsed !== "object" || !("response" in parsed)) {
+    throw new PosterApiError("poster_invalid_response");
+  }
+  // `{"success":0,"error":null,"message":null,"response":null}` — seen on
+  // createMoving (seen on our other nightly Poster movings, 13.11 and 04.12): outcome unknown, not a rejection.
+  const success = (parsed as { success?: unknown }).success;
+  if (success !== undefined && Number(success) !== 1) {
+    console.error(`[poster] ${method} answered success=${String(success)} without an error`);
     throw new PosterApiError("poster_invalid_response");
   }
   return parsed.response as T;

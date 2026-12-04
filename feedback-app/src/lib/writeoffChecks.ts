@@ -12,8 +12,9 @@
  *   4. products — every line's ingredient is present on the store storage as a
  *                 product (ingredients_type 2) counted in pieces (unit "p");
  *                 quantities are whole pieces (validated earlier, re-asserted);
- *   5. readback — the created moving has the same storages and the same
- *                 product_id → pieces lines, all type 2.
+ *   5. readback — the created moving is not deleted, has the act's minute
+ *                 (getMove timezone=client), the same storages and the same
+ *                 product_id → pieces lines, all products (getMove type 1/2).
  *
  * Checks are pure functions over fetched data; `loadChainData` does the I/O.
  */
@@ -142,18 +143,30 @@ export function checkLinesInStorage(
 }
 
 export interface PosterMoveDetail {
+  /** getMove with timezone=client: "YYYY-MM-DD HH:MM:SS" in Kyiv. */
+  date: string;
+  deleted: boolean;
   from_storage: number;
   to_storage: number;
   lines: Array<{ product_id: number; num: number; type: number }>;
 }
 
-/** Check 5: the moving Poster stored is exactly the act. */
+/** Check 5: the moving Poster stored is exactly the act (minute, storages, lines, not deleted). */
 export function checkMovingReadback(
-  act: { from_storage_id: number; to_storage_id: number; lines: Array<{ product_id: number; num: number }> },
+  act: {
+    moving_date: string;
+    from_storage_id: number;
+    to_storage_id: number;
+    lines: Array<{ product_id: number; num: number }>;
+  },
   move: PosterMoveDetail,
 ): boolean {
+  if (move.deleted) return false;
+  if (String(move.date).slice(0, 16) !== act.moving_date.slice(0, 16)) return false;
   if (move.from_storage !== act.from_storage_id || move.to_storage !== act.to_storage_id) return false;
-  if (move.lines.some((l) => l.type !== 2)) return false;
+  // getMove types: 1 товар, 2 производимая тех-карта (bread), 10 ингредиент,
+  // 8 модификатор, 3 полуфабрикат. Only real products count.
+  if (move.lines.some((l) => l.type !== 1 && l.type !== 2)) return false;
   const got = new Map<number, number>();
   for (const l of move.lines) got.set(l.product_id, (got.get(l.product_id) ?? 0) + l.num);
   if (got.size !== act.lines.length) return false;

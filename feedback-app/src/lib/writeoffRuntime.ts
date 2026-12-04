@@ -15,7 +15,6 @@ import type {
   ActPatch,
   ActRow,
   ActStatus,
-  PosterMoveLine,
   PosterMoveSummary,
   WriteoffDeps,
 } from "./writeoffService";
@@ -162,8 +161,17 @@ export async function signedPhotoUrls(db: Db, acts: ActRow[]): Promise<Map<strin
   return out;
 }
 
-type RawMove = { moving_id: number | string; date: string; from_storage: number | string; to_storage: number | string };
+type RawMove = {
+  moving_id: number | string;
+  date: string;
+  from_storage: number | string;
+  to_storage: number | string;
+  delete?: number | string;
+};
 type RawMoveDetail = {
+  date?: string;
+  delete?: number | string;
+  deleted?: number | string;
   from_storage?: number | string;
   to_storage?: number | string;
   ingredients?: Array<{ product_id?: number | string; ingredient_num?: number | string; type?: number | string }>;
@@ -185,33 +193,28 @@ export function buildWriteoffDeps(db: Db, token: string, storeName: string): Wri
       },
       async listMoves(day): Promise<PosterMoveSummary[]> {
         const ymd = day.replace(/-/g, "");
-        const rows = await posterRequest<RawMove[]>("storage.getMoves", { date_from: ymd, date_to: ymd }, token);
-        return (Array.isArray(rows) ? rows : []).map((m) => ({
+        // camelCase per Poster (date_from/date_to are silently ignored → a month of moves).
+        const rows = await posterRequest<RawMove[]>("storage.getMoves", { dateFrom: ymd, dateTo: ymd }, token);
+        if (!Array.isArray(rows)) throw new Error("poster_invalid_moves");
+        return rows.map((m) => ({
           moving_id: Number(m.moving_id),
           date: String(m.date ?? ""),
           from_storage: Number(m.from_storage),
           to_storage: Number(m.to_storage),
+          deleted: String(m.delete ?? "0") === "1",
         }));
-      },
-      async getMoveLines(movingId): Promise<PosterMoveLine[] | null> {
-        const res = await posterRequest<RawMoveDetail[] | RawMoveDetail>(
-          "storage.getMove",
-          { move_id: String(movingId) },
-          token,
-        );
-        const detail = Array.isArray(res) ? res[0] : res;
-        if (!detail || !Array.isArray(detail.ingredients)) return null;
-        return detail.ingredients.map((l) => ({ product_id: Number(l.product_id), num: Number(l.ingredient_num) }));
       },
       async getMove(movingId): Promise<PosterMoveDetail | null> {
         const res = await posterRequest<RawMoveDetail[] | RawMoveDetail>(
           "storage.getMove",
-          { move_id: String(movingId) },
+          { move_id: String(movingId), timezone: "client" },
           token,
         );
         const detail = Array.isArray(res) ? res[0] : res;
         if (!detail || !Array.isArray(detail.ingredients)) return null;
         return {
+          date: String(detail.date ?? ""),
+          deleted: String(detail.delete ?? detail.deleted ?? "0") === "1",
           from_storage: Number(detail.from_storage),
           to_storage: Number(detail.to_storage),
           lines: detail.ingredients.map((l) => ({

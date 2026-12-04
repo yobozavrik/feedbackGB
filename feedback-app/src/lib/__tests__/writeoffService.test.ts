@@ -57,9 +57,10 @@ function deps(over: Partial<WriteoffDeps> = {}) {
   const poster = {
     createMoving: vi.fn().mockResolvedValue(189512),
     listMoves: vi.fn().mockResolvedValue([]),
-    getMoveLines: vi.fn().mockResolvedValue(null),
     // Read-back (chain check 5): by default Poster holds exactly act().
     getMove: vi.fn().mockResolvedValue({
+      date: "2026-12-03 18:42:00",
+      deleted: false,
       from_storage: 34,
       to_storage: 54,
       lines: [
@@ -140,48 +141,70 @@ describe("helpers", () => {
     expect(computeLines([{ product_id: 999, num: 1 }], catalog, null)).toEqual({ error: "product_not_allowed" });
   });
 
-  it("moving body: type 2, product ids, our date and the comment with link", () => {
+  it("moving body: Poster's field names, type 1 (write-side товар/тех.карта), product ids, our date and the comment", () => {
     const comment = buildMovingComment("Центральний", "3F9A12C0", "https://h/api/r/writeoff/x");
     expect(comment).toBe("Списання хлібу · Центральний · акт 3F9A12C0 · фото: https://h/api/r/writeoff/x");
     const body = movingBody(act(), comment);
     expect(body).toMatchObject({
       "moving[date]": "2026-12-03 18:42:00",
-      "moving[from_storage_id]": "34",
-      "moving[to_storage_id]": "54",
+      "moving[from_storage]": "34",
+      "moving[to_storage]": "54",
       "moving[comment]": comment,
       "ingredient[0][id]": "833",
-      "ingredient[0][type]": "2",
+      "ingredient[0][type]": "1",
       "ingredient[0][num]": "8",
       "ingredient[1][id]": "840",
+      "ingredient[1][type]": "1",
       "ingredient[1][num]": "5",
     });
+    // Rejected by Poster on 2026-12-04 ("from_storage is empty") — must never come back.
+    expect(body).not.toHaveProperty("moving[from_storage_id]");
+    expect(body).not.toHaveProperty("moving[to_storage_id]");
     expect(buildMovingComment("X", "AB", null)).toBe("Списання хлібу · X · акт AB");
   });
 });
 
-describe("findExistingMoving (uncertain acts)", () => {
-  it("matches same minute + storages + identical lines", async () => {
+describe("findExistingMoving (retry after an unknown or failed create)", () => {
+  const exact = { date: "2026-12-03 18:42:00", deleted: false, from_storage: 34, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 2 }, { product_id: 840, num: 5, type: 2 }] };
+
+  it("narrows by storages + day, then getMove decides on minute and lines", async () => {
     const poster = {
       createMoving: vi.fn(),
       listMoves: vi.fn().mockResolvedValue([
-        { moving_id: 1, date: "2026-12-03 18:42:00", from_storage: 34, to_storage: 54 },
-        { moving_id: 2, date: "2026-12-03 18:42:00", from_storage: 34, to_storage: 54 },
-        { moving_id: 3, date: "2026-12-03 18:43:00", from_storage: 34, to_storage: 54 },
-        { moving_id: 4, date: "2026-12-03 18:42:00", from_storage: 35, to_storage: 54 },
+        { moving_id: 1, date: "2026-12-03 19:42:00", from_storage: 34, to_storage: 54, deleted: false },
+        { moving_id: 2, date: "2026-12-03 19:42:00", from_storage: 34, to_storage: 54, deleted: false },
+        { moving_id: 4, date: "2026-12-03 19:42:00", from_storage: 35, to_storage: 54, deleted: false },
+        { moving_id: 5, date: "2026-12-03 19:42:00", from_storage: 34, to_storage: 54, deleted: true },
+        { moving_id: 6, date: "2026-12-01 19:42:00", from_storage: 34, to_storage: 54, deleted: false },
       ]),
-      getMoveLines: vi.fn(async (id: number) =>
-        id === 1
-          ? [{ product_id: 833, num: 8 }] // different lines
-          : [{ product_id: 833, num: 8 }, { product_id: 840, num: 5 }],
+      getMove: vi.fn(async (id: number) =>
+        id === 1 ? { ...exact, lines: [{ product_id: 833, num: 8, type: 2 }] } : exact,
       ),
-      getMove: vi.fn(),
     };
     expect(await findExistingMoving(act(), poster)).toBe(2);
-    expect(poster.getMoveLines).toHaveBeenCalledTimes(2); // 3 and 4 filtered out before getMove
+    expect(poster.getMove.mock.calls.map((c) => c[0])).toEqual([1, 2]); // 4 other storage, 5 deleted, 6 other day
+  });
+
+  it("getMoves shows the time +1 h (account timezone): still found via getMove's minute", async () => {
+    const poster = {
+      createMoving: vi.fn(),
+      listMoves: vi.fn().mockResolvedValue([{ moving_id: 9, date: "2026-12-03 19:42:00", from_storage: 34, to_storage: 54, deleted: false }]),
+      getMove: vi.fn().mockResolvedValue(exact),
+    };
+    expect(await findExistingMoving(act(), poster)).toBe(9);
+  });
+
+  it("same route, other minute (another write-off that day) → not ours", async () => {
+    const poster = {
+      createMoving: vi.fn(),
+      listMoves: vi.fn().mockResolvedValue([{ moving_id: 9, date: "2026-12-03 12:10:00", from_storage: 34, to_storage: 54, deleted: false }]),
+      getMove: vi.fn().mockResolvedValue({ ...exact, date: "2026-12-03 12:10:00" }),
+    };
+    expect(await findExistingMoving(act(), poster)).toBeNull();
   });
 
   it("returns null when nothing matches", async () => {
-    const poster = { createMoving: vi.fn(), listMoves: vi.fn().mockResolvedValue([]), getMoveLines: vi.fn(), getMove: vi.fn() };
+    const poster = { createMoving: vi.fn(), listMoves: vi.fn().mockResolvedValue([]), getMove: vi.fn() };
     expect(await findExistingMoving(act(), poster)).toBeNull();
   });
 });
@@ -207,7 +230,6 @@ describe("processAct", () => {
     expect(poster.createMoving).not.toHaveBeenCalled();
     expect(poster.getMove).not.toHaveBeenCalled();
     expect(poster.listMoves).not.toHaveBeenCalled();
-    expect(poster.getMoveLines).not.toHaveBeenCalled();
     expect(updates[0]).toMatchObject({ status: "posted", dry_run: true, poster_moving_id: null });
   });
 
@@ -246,8 +268,7 @@ describe("processAct", () => {
 
   it("retry of uncertain: found in Poster → adopt id, NO second create", async () => {
     const { d, poster, updates } = deps();
-    poster.listMoves.mockResolvedValue([{ moving_id: 777, date: "2026-12-03 18:42:00", from_storage: 34, to_storage: 54 }]);
-    poster.getMoveLines.mockResolvedValue([{ product_id: 833, num: 8 }, { product_id: 840, num: 5 }]);
+    poster.listMoves.mockResolvedValue([{ moving_id: 777, date: "2026-12-03 19:42:00", from_storage: 34, to_storage: 54, deleted: false }]);
     const res = await processAct(act(), "uncertain", d);
     expect(res).toMatchObject({ status: "posted", moving_id: 777 });
     expect(poster.createMoving).not.toHaveBeenCalled();
@@ -271,11 +292,29 @@ describe("processAct", () => {
     expect(updates).toEqual([{ status: "uncertain", last_error: "check_failed" }]);
   });
 
-  it("retry of failed: no lookup, create directly", async () => {
+  it("retry of failed: reads the route first (as for the nightly movings); nothing there → create once", async () => {
     const { d, poster } = deps();
     await processAct(act(), "failed", d);
-    expect(poster.listMoves).not.toHaveBeenCalled();
+    expect(poster.listMoves).toHaveBeenCalledWith("2026-12-03");
     expect(poster.createMoving).toHaveBeenCalledTimes(1);
+  });
+
+  it("retry of failed: the moving exists after all → adopt it, NO second create", async () => {
+    const { d, poster } = deps();
+    poster.listMoves.mockResolvedValue([{ moving_id: 778, date: "2026-12-03 19:42:00", from_storage: 34, to_storage: 54, deleted: false }]);
+    const res = await processAct(act(), "failed", d);
+    expect(res).toMatchObject({ status: "posted", moving_id: 778, verified: true });
+    expect(poster.createMoving).not.toHaveBeenCalled();
+  });
+
+  it("Poster success:0 / no id on create → uncertain, never posted without a moving", async () => {
+    const { d, poster, updates, telegram } = deps();
+    poster.createMoving.mockResolvedValue(null);
+    const res = await processAct(act(), "new", d, JPEG);
+    expect(res).toMatchObject({ status: "uncertain", error: "poster_uncertain", moving_id: null });
+    expect(updates).toEqual([{ status: "uncertain", last_error: "poster_uncertain" }]);
+    expect(poster.getMove).not.toHaveBeenCalled();
+    expect(telegram.send).not.toHaveBeenCalled();
   });
 
   it("Telegram failure never fails the act; attempt is counted", async () => {
@@ -295,13 +334,28 @@ describe("processAct", () => {
 });
 
 describe("processAct — read-back of the created moving (chain check 5)", () => {
+  it("getMove type 1 (товар) and 2 (тех-карта) both count as products", async () => {
+    const { d } = deps();
+    d.poster.getMove = vi.fn(async () => ({
+      date: "2026-12-03 18:42:00",
+      deleted: false,
+      from_storage: 34,
+      to_storage: 54,
+      lines: [{ product_id: 833, num: 8, type: 1 }, { product_id: 840, num: 5, type: 2 }],
+    }));
+    const r = await processAct(act(), "new", d);
+    expect(r.verified).toBe(true);
+  });
+
   it.each([
-    ["different quantity", { from_storage: 34, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 2 }, { product_id: 840, num: 4, type: 2 }] }],
-    ["missing line", { from_storage: 34, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 2 }] }],
-    ["extra product", { from_storage: 34, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 2 }, { product_id: 840, num: 5, type: 2 }, { product_id: 1, num: 1, type: 2 }] }],
-    ["wrong source storage", { from_storage: 35, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 2 }, { product_id: 840, num: 5, type: 2 }] }],
-    ["wrong target storage", { from_storage: 34, to_storage: 55, lines: [{ product_id: 833, num: 8, type: 2 }, { product_id: 840, num: 5, type: 2 }] }],
-    ["line is an ingredient, not a product", { from_storage: 34, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 1 }, { product_id: 840, num: 5, type: 2 }] }],
+    ["different quantity", { date: "2026-12-03 18:42:00", deleted: false, from_storage: 34, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 2 }, { product_id: 840, num: 4, type: 2 }] }],
+    ["missing line", { date: "2026-12-03 18:42:00", deleted: false, from_storage: 34, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 2 }] }],
+    ["extra product", { date: "2026-12-03 18:42:00", deleted: false, from_storage: 34, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 2 }, { product_id: 840, num: 5, type: 2 }, { product_id: 1, num: 1, type: 2 }] }],
+    ["wrong source storage", { date: "2026-12-03 18:42:00", deleted: false, from_storage: 35, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 2 }, { product_id: 840, num: 5, type: 2 }] }],
+    ["wrong target storage", { date: "2026-12-03 18:42:00", deleted: false, from_storage: 34, to_storage: 55, lines: [{ product_id: 833, num: 8, type: 2 }, { product_id: 840, num: 5, type: 2 }] }],
+    ["moving deleted in Poster", { date: "2026-12-03 18:42:00", deleted: true, from_storage: 34, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 2 }, { product_id: 840, num: 5, type: 2 }] }],
+    ["other minute", { date: "2026-12-03 18:43:00", deleted: false, from_storage: 34, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 2 }, { product_id: 840, num: 5, type: 2 }] }],
+    ["line is an ingredient, not a product", { date: "2026-12-03 18:42:00", deleted: false, from_storage: 34, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 10 }, { product_id: 840, num: 5, type: 2 }] }],
   ])("%s → posted but readback_mismatch, verified=false, Telegram still sent", async (_name, move) => {
     const { d, updates, poster, telegram } = deps();
     poster.getMove.mockResolvedValue(move);
@@ -327,19 +381,9 @@ describe("processAct — read-back of the created moving (chain check 5)", () =>
     expect(updates[0]).toMatchObject({ last_error: "readback_unavailable" });
   });
 
-  it("Poster returned no moving id → cannot read back → readback_unavailable", async () => {
-    const { d, updates, poster } = deps();
-    poster.createMoving.mockResolvedValue(null);
-    const res = await processAct(act(), "new", d, JPEG);
-    expect(poster.getMove).not.toHaveBeenCalled();
-    expect(res).toMatchObject({ status: "posted", verified: null });
-    expect(updates[0]).toMatchObject({ last_error: "readback_unavailable" });
-  });
-
   it("adopted moving of an uncertain act is read back too", async () => {
     const { d, poster } = deps();
-    poster.listMoves.mockResolvedValue([{ moving_id: 777, date: "2026-12-03 18:42:00", from_storage: 34, to_storage: 54 }]);
-    poster.getMoveLines.mockResolvedValue([{ product_id: 833, num: 8 }, { product_id: 840, num: 5 }]);
+    poster.listMoves.mockResolvedValue([{ moving_id: 777, date: "2026-12-03 19:42:00", from_storage: 34, to_storage: 54, deleted: false }]);
     const res = await processAct(act(), "uncertain", d);
     expect(poster.getMove).toHaveBeenCalledWith(777);
     expect(res).toMatchObject({ status: "posted", moving_id: 777, verified: true });
