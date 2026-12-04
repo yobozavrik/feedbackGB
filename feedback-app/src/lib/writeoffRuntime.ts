@@ -101,12 +101,16 @@ export async function insertAct(db: Db, row: Omit<ActRow, "created_at" | "posted
  * `previous`. Returns false when another request got there first.
  */
 export async function claimAct(db: Db, act: ActRow, previous: ActStatus): Promise<boolean> {
-  const { data, error } = await db
+  let query = db
     .from(WRITEOFF_TABLE)
     .update({ status: "posting", attempts: act.attempts + 1, updated_at: new Date().toISOString() })
     .eq("id", act.id)
-    .eq("status", previous)
-    .select("id");
+    .eq("status", previous);
+  // posting → posting (a stale request) changes no status: the row's
+  // updated_at is the compare-and-set token, so two retries never both win.
+  if (act.updated_at) query = query.eq("updated_at", act.updated_at);
+  else if (previous === "posting") return false;
+  const { data, error } = await query.select("id");
   if (error) throw dbError(error, "db_update_failed");
   return Array.isArray(data) && data.length === 1;
 }

@@ -234,6 +234,15 @@ describe("submitAct", () => {
     expect(deps.poster.listMoves).not.toHaveBeenCalled();
   });
 
+  it("another act of the store won the insert race (one open act per store, 063) → 409 open_act_exists, no Poster write", async () => {
+    runtime.insertAct.mockResolvedValue("duplicate");
+    runtime.openActsOfStore.mockResolvedValueOnce([]).mockResolvedValueOnce([{ act_code: "BBBB0002", status: "posting" }]);
+    const res = await submitAct({}, "tok", seller, sub);
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ error: "open_act_exists", open_acts: [{ act_code: "BBBB0002" }] });
+    expect(deps.poster.createMoving).not.toHaveBeenCalled();
+  });
+
   it("parallel insert race → 409, no Poster call", async () => {
     runtime.insertAct.mockResolvedValue("duplicate");
     runtime.findActBy.mockResolvedValueOnce(null).mockResolvedValueOnce(storedAct({ status: "posting" }));
@@ -424,7 +433,7 @@ describe("retryAct", () => {
   });
 
   it("uncertain act whose moving is in Poster after all → adopted, NO second moving", async () => {
-    deps.moves.push(routeMove({ moving_id: 777, date: "2026-12-03 18:42:00", lines: [{ product_id: 833, num: 8, type: 2 }] }));
+    deps.moves.push(routeMove({ moving_id: 777, date: "2026-12-03 18:42:00", lines: [{ product_id: 833, num: 8, type: 2 }], comment: "Списання хлібу · Центральний · акт 3F9A12C0" }));
     const res = await retryAct({}, "tok", seller, storedAct({ status: "uncertain", last_error: "poster_uncertain" }));
     expect(res.body).toMatchObject({ status: "posted", moving_id: 777, verified: true });
     expect(deps.poster.createMoving).not.toHaveBeenCalled();
@@ -529,7 +538,7 @@ describe("cancelAct", () => {
   });
 
   it("with Poster: the act's moving is there after all → 409 moving_exists, NOT cancelled", async () => {
-    deps.moves.push(routeMove({ date: "2026-12-03 18:42:00", lines: [{ product_id: 833, num: 8, type: 2 }] }));
+    deps.moves.push(routeMove({ date: "2026-12-03 18:42:00", lines: [{ product_id: 833, num: 8, type: 2 }], comment: "акт 3F9A12C0" }));
     const res = await cancelAct({}, seller, storedAct(), "tok");
     expect(res.body.error).toBe("moving_exists");
     expect(runtime.cancelActRow).not.toHaveBeenCalled();

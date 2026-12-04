@@ -271,7 +271,10 @@ export interface RouteMove {
   qty: number;
   /** Our act code when the Poster comment carries one; null = made by hand in Poster. */
   act_code: string | null;
-  /** Identical to the act: same minute, storages, product → pieces, all products. */
+  /**
+   * This act's moving: its code in the Poster comment (when the act has one)
+   * and identical content — same minute, storages, type 2, product → pieces.
+   */
   exact: boolean;
 }
 
@@ -287,7 +290,7 @@ const MAX_ROUTE_MOVES = 20;
  * cannot be read: callers then stop, never write blind.
  */
 export async function readRoute(
-  act: Pick<ActRow, "moving_date" | "from_storage_id" | "to_storage_id" | "lines">,
+  act: Pick<ActRow, "moving_date" | "from_storage_id" | "to_storage_id" | "lines"> & { act_code?: string },
   poster: Pick<WriteoffDeps["poster"], "listMoves" | "getMove">,
 ): Promise<RouteMove[]> {
   const day = act.moving_date.slice(0, 10);
@@ -304,12 +307,16 @@ export async function readRoute(
   for (const m of listed) {
     const move = await poster.getMove(m.moving_id);
     if (!move || move.deleted || !move.date.startsWith(day)) continue;
+    const actCode = ACT_CODE_IN_COMMENT.exec(m.comment ?? "")?.[1] ?? null;
     out.push({
       moving_id: m.moving_id,
       date: move.date,
       qty: move.lines.reduce((acc, l) => acc + l.num, 0),
-      act_code: ACT_CODE_IN_COMMENT.exec(m.comment ?? "")?.[1] ?? null,
-      exact: move.moving_id === m.moving_id && checkMovingReadback(act, move),
+      act_code: actCode,
+      exact:
+        (act.act_code == null || actCode === act.act_code) &&
+        move.moving_id === m.moving_id &&
+        checkMovingReadback(act, move),
     });
   }
   return out;
@@ -394,14 +401,18 @@ export async function processAct(
     }
     const exact = route.filter((m) => m.exact);
     const foreign = route.filter((m) => !m.exact);
-    if (exact.length > 1 || (foreign.length > 0 && !opts.allowForeign)) {
-      return stop("uncertain", "route_conflict");
-    }
+    if (exact.length > 1) return stop("uncertain", "route_conflict");
 
     if (exact.length === 1) {
-      // 2a. Already in Poster (earlier attempt went through): adopt, no POST.
+      // 2a. Already in Poster (an earlier attempt went through): adopt, no
+      // POST. Other movings on the route do not block adopting our own one
+      // (they are flagged by the acceptance below), otherwise an admin's
+      // confirmed second write-off could never be finished on retry.
       if (await deps.repo.movingTakenBy(exact[0].moving_id, act.id)) return stop("uncertain", "route_conflict");
       movingId = exact[0].moving_id;
+    } else if (foreign.length > 0 && !opts.allowForeign) {
+      // About to write while the route holds a moving that is not this act's.
+      return stop("uncertain", "route_conflict");
     } else {
       // 2b. Exactly one POST.
       const comment = buildMovingComment(deps.storeName, act.act_code, deps.linkFor(act.id));

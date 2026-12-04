@@ -350,9 +350,11 @@ export async function submitAct(
 
     const inserted = await insertAct(db, insertRowOf(act));
     if (inserted === "duplicate") {
-      // Parallel request with the same id won the race.
+      // Parallel request with the same id won the race — or (migration 063)
+      // another act of this store got in first: one open act per store.
       const winner = await findActBy(db, "client_submission_id", sub.csid);
-      return winner ? fail(409, "in_progress", actPayload(winner)) : fail(409, "in_progress");
+      if (winner) return fail(409, "in_progress", actPayload(winner));
+      return fail(409, "open_act_exists", { open_acts: await openActsOfStore(db, sub.storeId) });
     }
 
     // The photo is stored BEFORE Poster: no moving ever exists without it.

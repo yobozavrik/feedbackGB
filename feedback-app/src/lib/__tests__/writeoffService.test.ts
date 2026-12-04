@@ -233,8 +233,8 @@ describe("findExistingMoving (retry after an unknown or failed create)", () => {
     const poster = {
       createMoving: vi.fn(),
       listMoves: vi.fn().mockResolvedValue([
-        { moving_id: 1, date: "2026-12-03 19:42:00", from_storage: 34, to_storage: 54, deleted: false },
-        { moving_id: 2, date: "2026-12-03 19:42:00", from_storage: 34, to_storage: 54, deleted: false },
+        { moving_id: 1, date: "2026-12-03 19:42:00", from_storage: 34, to_storage: 54, deleted: false, comment: "акт 3F9A12C0" },
+        { moving_id: 2, date: "2026-12-03 19:42:00", from_storage: 34, to_storage: 54, deleted: false, comment: "акт 3F9A12C0" },
         { moving_id: 4, date: "2026-12-03 19:42:00", from_storage: 35, to_storage: 54, deleted: false },
         { moving_id: 5, date: "2026-12-03 19:42:00", from_storage: 34, to_storage: 54, deleted: true },
         { moving_id: 6, date: "2026-12-01 19:42:00", from_storage: 34, to_storage: 54, deleted: false },
@@ -250,10 +250,21 @@ describe("findExistingMoving (retry after an unknown or failed create)", () => {
   it("getMoves shows the time +1 h (account timezone): still found via getMove's minute", async () => {
     const poster = {
       createMoving: vi.fn(),
-      listMoves: vi.fn().mockResolvedValue([{ moving_id: 9, date: "2026-12-03 19:42:00", from_storage: 34, to_storage: 54, deleted: false }]),
+      listMoves: vi.fn().mockResolvedValue([{ moving_id: 9, date: "2026-12-03 19:42:00", from_storage: 34, to_storage: 54, deleted: false, comment: "Списання хлібу · Центральний · акт 3F9A12C0" }]),
       getMove: vi.fn().mockResolvedValue({ ...exact, moving_id: 9 }),
     };
     expect(await findExistingMoving(act(), poster)).toBe(9);
+  });
+
+  it("identical content but no / another act code in the comment → not ours (made by hand or another act)", async () => {
+    for (const comment of ["", "Списання хлібу · Центральний · акт 0A1B2C3D"]) {
+      const poster = {
+        createMoving: vi.fn(),
+        listMoves: vi.fn().mockResolvedValue([{ moving_id: 9, date: "2026-12-03 19:42:00", from_storage: 34, to_storage: 54, deleted: false, comment }]),
+        getMove: vi.fn().mockResolvedValue({ ...exact, moving_id: 9 }),
+      };
+      expect(await findExistingMoving(act(), poster)).toBeNull();
+    }
   });
 
   it("same route, other minute (another write-off that day) → not ours", async () => {
@@ -520,6 +531,32 @@ describe("processAct — route checks before and after the POST", () => {
     expect(res).toMatchObject({ status: "uncertain", error: "route_conflict" });
     expect(poster.createMoving).not.toHaveBeenCalled();
     expect(updates).toEqual([{ status: "uncertain", last_error: "route_conflict" }]);
+  });
+
+  it("RETRY: identical moving made by hand (no act code) is NOT adopted and blocks the POST", async () => {
+    const { d, poster } = deps({}, [exactMove(710, { comment: "" })]);
+    const res = await processAct(act(), "uncertain", d);
+    expect(res).toMatchObject({ status: "uncertain", error: "route_conflict" });
+    expect(poster.createMoving).not.toHaveBeenCalled();
+  });
+
+  it("RETRY of an admin-confirmed second write-off: our moving is adopted despite the earlier one, flagged route_not_unique", async () => {
+    const { d, poster, updates } = deps({}, [exactMove(900, { comment: "", lines: [{ product_id: 833, num: 2, type: 2 }] }), exactMove(711)]);
+    const res = await processAct(act(), "uncertain", d);
+    expect(res).toMatchObject({ status: "posted", moving_id: 711, verified: false, acceptance: "route_not_unique" });
+    expect(poster.createMoving).not.toHaveBeenCalled();
+    expect(updates[0]).toMatchObject({ status: "posted", poster_moving_id: 711 });
+  });
+
+  it("AFTER: the created moving lost our act code in the comment → not accepted (route_not_unique)", async () => {
+    const { d, poster, updates } = deps();
+    poster.createMoving.mockImplementationOnce(async () => {
+      poster.moves.push(exactMove(189512, { comment: "" }));
+      return 189512;
+    });
+    const res = await processAct(act(), "new", d, JPEG);
+    expect(res).toMatchObject({ status: "posted", verified: false });
+    expect(updates[0]).toMatchObject({ last_error: "route_not_unique" });
   });
 
   it("BEFORE: identical moving already belongs to another act → stop, never adopt it twice", async () => {

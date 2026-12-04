@@ -84,6 +84,7 @@
 | `/api/admin/users/*` | сотрудники, PIN, разблокировка и разрешения замен |
 | `/api/admin/photo-report/*` | контроль, аналитика и галерея фотозвитов |
 | `/api/utility-readings/*`, `/api/admin/utility-readings/*` | отдельная подача коммунальных фото и административная проверка; технический контракт в [документации модуля](UTILITY_PHOTO_REPORT_TECHNICAL_DOCUMENTATION_2026-10-07.md) |
+| `/api/writeoff`, `/api/writeoff/catalog`, `/api/writeoff/mine`, `/api/writeoff/[id]/retry`, `/api/writeoff/[id]/cancel`, `/api/r/writeoff/[id]` | «Списання хлібу»: акт з фото → переміщення Poster склад магазину → 54 «Списання ХЛІБА»; проверки маршрута до/после записи — [LIVE_RUN §6, §10](BREAD_WRITEOFF_LIVE_RUN_2026-12-04.md), [реализация](SELLER_BREAD_WRITEOFF_IMPLEMENTATION_2026-12-03.md) §10 |
 | `/api/admin/network/schedule-*`, `/schedules/*` | периоды, смены, статистика и замены |
 | `/api/admin/network/absences` | реестр отсутствий |
 | `/api/admin/analytics/*`, `/funnel` | продуктовая аналитика |
