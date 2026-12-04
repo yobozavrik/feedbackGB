@@ -58,6 +58,15 @@ function deps(over: Partial<WriteoffDeps> = {}) {
     createMoving: vi.fn().mockResolvedValue(189512),
     listMoves: vi.fn().mockResolvedValue([]),
     getMoveLines: vi.fn().mockResolvedValue(null),
+    // Read-back (chain check 5): by default Poster holds exactly act().
+    getMove: vi.fn().mockResolvedValue({
+      from_storage: 34,
+      to_storage: 54,
+      lines: [
+        { product_id: 833, num: 8, type: 2 },
+        { product_id: 840, num: 5, type: 2 },
+      ],
+    }),
   };
   const telegram = { send: vi.fn().mockResolvedValue(555) };
   const d: WriteoffDeps = {
@@ -165,13 +174,14 @@ describe("findExistingMoving (uncertain acts)", () => {
           ? [{ product_id: 833, num: 8 }] // different lines
           : [{ product_id: 833, num: 8 }, { product_id: 840, num: 5 }],
       ),
+      getMove: vi.fn(),
     };
     expect(await findExistingMoving(act(), poster)).toBe(2);
     expect(poster.getMoveLines).toHaveBeenCalledTimes(2); // 3 and 4 filtered out before getMove
   });
 
   it("returns null when nothing matches", async () => {
-    const poster = { createMoving: vi.fn(), listMoves: vi.fn().mockResolvedValue([]), getMoveLines: vi.fn() };
+    const poster = { createMoving: vi.fn(), listMoves: vi.fn().mockResolvedValue([]), getMoveLines: vi.fn(), getMove: vi.fn() };
     expect(await findExistingMoving(act(), poster)).toBeNull();
   });
 });
@@ -180,8 +190,9 @@ describe("processAct", () => {
   it("first post: creates exactly one moving, marks posted, sends Telegram", async () => {
     const { d, updates, poster, telegram } = deps();
     const res = await processAct(act(), "new", d, JPEG);
-    expect(res).toEqual({ status: "posted", moving_id: 189512, dry_run: false, telegram: "sent" });
+    expect(res).toEqual({ status: "posted", moving_id: 189512, dry_run: false, telegram: "sent", verified: true });
     expect(poster.createMoving).toHaveBeenCalledTimes(1);
+    expect(poster.getMove).toHaveBeenCalledWith(189512);
     expect(poster.listMoves).not.toHaveBeenCalled();
     expect(poster.createMoving.mock.calls[0][0]["moving[comment]"]).toContain("акт 3F9A12C0");
     expect(updates[0]).toMatchObject({ status: "posted", poster_moving_id: 189512, last_error: null });
@@ -192,8 +203,9 @@ describe("processAct", () => {
   it("DRY RUN: Poster is never called, act is posted with dry_run=true", async () => {
     const { d, updates, poster } = deps({ dryRun: true, telegram: null });
     const res = await processAct(act(), "new", d, JPEG);
-    expect(res).toEqual({ status: "posted", moving_id: null, dry_run: true, telegram: "skipped" });
+    expect(res).toEqual({ status: "posted", moving_id: null, dry_run: true, telegram: "skipped", verified: null });
     expect(poster.createMoving).not.toHaveBeenCalled();
+    expect(poster.getMove).not.toHaveBeenCalled();
     expect(poster.listMoves).not.toHaveBeenCalled();
     expect(poster.getMoveLines).not.toHaveBeenCalled();
     expect(updates[0]).toMatchObject({ status: "posted", dry_run: true, poster_moving_id: null });
@@ -279,6 +291,58 @@ describe("processAct", () => {
     await processAct(act(), "failed", d);
     expect(d.photos.download).toHaveBeenCalledWith("7/2026-12-03/x.jpg");
     expect(telegram.send).toHaveBeenCalled();
+  });
+});
+
+describe("processAct — read-back of the created moving (chain check 5)", () => {
+  it.each([
+    ["different quantity", { from_storage: 34, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 2 }, { product_id: 840, num: 4, type: 2 }] }],
+    ["missing line", { from_storage: 34, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 2 }] }],
+    ["extra product", { from_storage: 34, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 2 }, { product_id: 840, num: 5, type: 2 }, { product_id: 1, num: 1, type: 2 }] }],
+    ["wrong source storage", { from_storage: 35, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 2 }, { product_id: 840, num: 5, type: 2 }] }],
+    ["wrong target storage", { from_storage: 34, to_storage: 55, lines: [{ product_id: 833, num: 8, type: 2 }, { product_id: 840, num: 5, type: 2 }] }],
+    ["line is an ingredient, not a product", { from_storage: 34, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 1 }, { product_id: 840, num: 5, type: 2 }] }],
+  ])("%s → posted but readback_mismatch, verified=false, Telegram still sent", async (_name, move) => {
+    const { d, updates, poster, telegram } = deps();
+    poster.getMove.mockResolvedValue(move);
+    const res = await processAct(act(), "new", d, JPEG);
+    expect(res).toMatchObject({ status: "posted", moving_id: 189512, verified: false });
+    expect(updates[0]).toMatchObject({ status: "posted", poster_moving_id: 189512, last_error: "readback_mismatch" });
+    expect(poster.createMoving).toHaveBeenCalledTimes(1); // never a second moving
+    expect(telegram.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("read-back throws → posted, readback_unavailable, verified=null", async () => {
+    const { d, updates, poster } = deps();
+    poster.getMove.mockRejectedValue(new PosterApiError("poster_unavailable"));
+    const res = await processAct(act(), "new", d, JPEG);
+    expect(res).toMatchObject({ status: "posted", verified: null });
+    expect(updates[0]).toMatchObject({ status: "posted", last_error: "readback_unavailable" });
+  });
+
+  it("read-back returns nothing → readback_unavailable", async () => {
+    const { d, updates, poster } = deps();
+    poster.getMove.mockResolvedValue(null);
+    await processAct(act(), "new", d, JPEG);
+    expect(updates[0]).toMatchObject({ last_error: "readback_unavailable" });
+  });
+
+  it("Poster returned no moving id → cannot read back → readback_unavailable", async () => {
+    const { d, updates, poster } = deps();
+    poster.createMoving.mockResolvedValue(null);
+    const res = await processAct(act(), "new", d, JPEG);
+    expect(poster.getMove).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ status: "posted", verified: null });
+    expect(updates[0]).toMatchObject({ last_error: "readback_unavailable" });
+  });
+
+  it("adopted moving of an uncertain act is read back too", async () => {
+    const { d, poster } = deps();
+    poster.listMoves.mockResolvedValue([{ moving_id: 777, date: "2026-12-03 18:42:00", from_storage: 34, to_storage: 54 }]);
+    poster.getMoveLines.mockResolvedValue([{ product_id: 833, num: 8 }, { product_id: 840, num: 5 }]);
+    const res = await processAct(act(), "uncertain", d);
+    expect(poster.getMove).toHaveBeenCalledWith(777);
+    expect(res).toMatchObject({ status: "posted", moving_id: 777, verified: true });
   });
 });
 

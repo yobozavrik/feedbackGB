@@ -5,7 +5,7 @@ import { getServerSupabase } from "@/lib/supabase";
 import { getPosterToken } from "@/lib/poster";
 import { loadWriteoffActor, parseSubmission, readBoundedForm } from "@/lib/writeoffAccess";
 import { submitAct } from "@/lib/writeoffFlow";
-import { writeoffEnabled } from "@/lib/writeoffRuntime";
+import { writeoffAllowedFor } from "@/lib/writeoffRuntime";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,12 +19,12 @@ export const dynamic = "force-dynamic";
  * ХЛІБА» (54) and posts the photo to the report group. Idempotent per
  * client_submission_id: resending a failed/uncertain act retries it safely.
  * BREAD_WRITEOFF_DRY_RUN=1 skips every Poster write (acts get dry_run=true).
- * Disabled (503 writeoff_disabled) unless BREAD_WRITEOFF_ENABLED=1.
+ * Sellers get 503 writeoff_disabled unless BREAD_WRITEOFF_ENABLED=1; admins
+ * (role from the DB) are always allowed.
  */
 export async function POST(req: Request) {
   const session = await verifySession(cookies().get(SESSION_COOKIE)?.value);
   if (!session) return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
-  if (!writeoffEnabled()) return NextResponse.json({ error: "writeoff_disabled" }, { status: 503 });
 
   const form = await readBoundedForm(req);
   if (form === "too_large") return NextResponse.json({ error: "photo_too_large" }, { status: 413 });
@@ -42,6 +42,9 @@ export async function POST(req: Request) {
 
   const actor = await loadWriteoffActor(db, session.uid);
   if (!actor) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  if (!writeoffAllowedFor(actor.isAdmin)) {
+    return NextResponse.json({ error: "writeoff_disabled" }, { status: 503 });
+  }
 
   const result = await submitAct(db, token, actor, parsed);
   return NextResponse.json(result.body, { status: result.status });

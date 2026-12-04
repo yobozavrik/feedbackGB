@@ -10,6 +10,7 @@ import {
   sendTelegramPhotoBytes,
   writeoffTelegramChatId,
 } from "./breadWriteoffTelegram";
+import type { PosterMoveDetail } from "./writeoffChecks";
 import type {
   ActPatch,
   ActRow,
@@ -27,14 +28,20 @@ type Db = any;
 /**
  * Kill switch for creating acts (and therefore Poster movings store storage →
  * «Списання ХЛІБА»). OFF unless `BREAD_WRITEOFF_ENABLED=1` is set explicitly:
- * the owner has frozen write-offs from the app until further notice. When off,
- * POST /api/writeoff and /retry answer 503 `writeoff_disabled` before reading
- * the body, touching the DB or Poster, and the menu hides the tile.
- * Reading «Мої акти» / the admin list is unaffected.
+ * the owner has frozen write-offs for sellers until further notice. Admins
+ * (role re-read from the DB) may still create acts — that is how the flow is
+ * tested in production. When off, a seller's POST /api/writeoff and /retry
+ * answer 503 `writeoff_disabled` before the flow, DB writes or Poster, and
+ * the menu hides the tile. Reading «Мої акти» / the admin list is unaffected.
  */
 export function writeoffEnabled(): boolean {
   const v = process.env.BREAD_WRITEOFF_ENABLED?.trim().toLowerCase();
   return v === "1" || v === "true" || v === "yes";
+}
+
+/** Who may create acts right now: everyone when enabled, otherwise admins only. */
+export function writeoffAllowedFor(isAdmin: boolean): boolean {
+  return writeoffEnabled() || isAdmin;
 }
 
 /** `BREAD_WRITEOFF_DRY_RUN=1` — never write to Poster (acts are marked dry_run). */
@@ -156,7 +163,11 @@ export async function signedPhotoUrls(db: Db, acts: ActRow[]): Promise<Map<strin
 }
 
 type RawMove = { moving_id: number | string; date: string; from_storage: number | string; to_storage: number | string };
-type RawMoveDetail = { ingredients?: Array<{ product_id?: number | string; ingredient_num?: number | string }> };
+type RawMoveDetail = {
+  from_storage?: number | string;
+  to_storage?: number | string;
+  ingredients?: Array<{ product_id?: number | string; ingredient_num?: number | string; type?: number | string }>;
+};
 
 export function buildWriteoffDeps(db: Db, token: string, storeName: string): WriteoffDeps {
   const dryRun = writeoffDryRun();
@@ -191,6 +202,24 @@ export function buildWriteoffDeps(db: Db, token: string, storeName: string): Wri
         const detail = Array.isArray(res) ? res[0] : res;
         if (!detail || !Array.isArray(detail.ingredients)) return null;
         return detail.ingredients.map((l) => ({ product_id: Number(l.product_id), num: Number(l.ingredient_num) }));
+      },
+      async getMove(movingId): Promise<PosterMoveDetail | null> {
+        const res = await posterRequest<RawMoveDetail[] | RawMoveDetail>(
+          "storage.getMove",
+          { move_id: String(movingId) },
+          token,
+        );
+        const detail = Array.isArray(res) ? res[0] : res;
+        if (!detail || !Array.isArray(detail.ingredients)) return null;
+        return {
+          from_storage: Number(detail.from_storage),
+          to_storage: Number(detail.to_storage),
+          lines: detail.ingredients.map((l) => ({
+            product_id: Number(l.product_id),
+            num: Number(l.ingredient_num),
+            type: Number(l.type),
+          })),
+        };
       },
     },
     telegram:

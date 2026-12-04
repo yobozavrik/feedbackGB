@@ -12,6 +12,9 @@
  * «Повторити» can never create two movings.
  */
 import { isDefinitePosterRejection } from "./poster";
+import { checkMovingReadback, type PosterMoveDetail } from "./writeoffChecks";
+
+export type { PosterMoveDetail };
 
 /** `cancelled` — a `failed` act dropped by its author/admin; never retried. */
 export type ActStatus = "posting" | "posted" | "failed" | "uncertain" | "cancelled";
@@ -96,6 +99,8 @@ export interface WriteoffDeps {
     listMoves(day: string): Promise<PosterMoveSummary[]>;
     /** storage.getMove → its lines (product id + quantity). */
     getMoveLines(movingId: number): Promise<PosterMoveLine[] | null>;
+    /** storage.getMove → storages + typed lines, for the post-create read-back. */
+    getMove(movingId: number): Promise<PosterMoveDetail | null>;
   };
   /** null = Telegram not configured for this run. */
   telegram: {
@@ -116,6 +121,12 @@ export interface ProcessResult {
   telegram: "sent" | "skipped" | "failed";
   /** Short machine code for the client when status is not `posted`. */
   error?: "poster_rejected" | "poster_uncertain" | "check_failed";
+  /**
+   * Read-back of the created moving (chain check 5): true = Poster holds
+   * exactly this act, false = it differs, null = not checked (dry run) or
+   * Poster could not be read back.
+   */
+  verified?: boolean | null;
 }
 
 // ---------------------------------------------------------------- helpers --
@@ -280,6 +291,7 @@ export async function processAct(
   photoBytes?: Uint8Array,
 ): Promise<ProcessResult> {
   let movingId: number | null = null;
+  let verified: boolean | null = null;
 
   if (deps.dryRun) {
     await deps.repo.update(act.id, {
@@ -316,16 +328,32 @@ export async function processAct(
       }
     }
 
+    // Chain check 5: read the moving back and compare it with the act. The
+    // moving already exists, so a mismatch cannot be undone here — it is
+    // recorded (last_error) for the admin list and the caption.
+    let readback: "readback_mismatch" | "readback_unavailable" | null = null;
+    if (movingId == null) {
+      readback = "readback_unavailable";
+    } else {
+      try {
+        const move = await deps.poster.getMove(movingId);
+        readback = move == null ? "readback_unavailable" : checkMovingReadback(act, move) ? null : "readback_mismatch";
+      } catch {
+        readback = "readback_unavailable";
+      }
+    }
+    verified = readback === null ? true : readback === "readback_mismatch" ? false : null;
+
     await deps.repo.update(act.id, {
       status: "posted",
       poster_moving_id: movingId,
       posted_at: deps.now().toISOString(),
-      last_error: null,
+      last_error: readback,
     });
   }
 
   const telegram = await notifyTelegram(act, movingId, deps, photoBytes);
-  return { status: "posted", moving_id: movingId, dry_run: deps.dryRun, telegram };
+  return { status: "posted", moving_id: movingId, dry_run: deps.dryRun, telegram, verified };
 }
 
 /** Sends the act photo to the report group. Never throws, never blocks the act. */

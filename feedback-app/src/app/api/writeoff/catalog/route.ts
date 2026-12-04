@@ -3,8 +3,15 @@ import { NextResponse } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 import { getServerSupabase } from "@/lib/supabase";
 import { getPosterToken } from "@/lib/poster";
-import { resolveStorageId } from "@/lib/stock";
-import { getWriteoffCatalog, loadLeftoverMap } from "@/lib/writeoff";
+import { getWriteoffCatalog } from "@/lib/writeoff";
+import {
+  checkLinesInStorage,
+  checkStoreChain,
+  loadChainData,
+  loadStorageIngredients,
+  type ChainError,
+  type StorageIngredient,
+} from "@/lib/writeoffChecks";
 import { loadWriteoffActor } from "@/lib/writeoffAccess";
 import { kyivDayStart } from "@/lib/writeoffService";
 import { isMissingTable, WRITEOFF_TABLE } from "@/lib/writeoffRuntime";
@@ -17,7 +24,11 @@ export const dynamic = "force-dynamic";
  * Write-off catalog (categories 36/38). With `store_id` (which the caller may
  * use) every item also gets `left` — the current Poster leftover on that
  * store's storage — and `today` lists acts of that store since 00:00 Kyiv.
- * Leftovers are best effort: `left_status` says why they are missing.
+ * The store is run through the same verification chain as an act (spot →
+ * storage → «Списання ХЛІБА»): `left_status` = "chain_error" with
+ * `chain_error` = the failed link, or "poster_unavailable". Each item gets
+ * `blocked` when its ingredient is not on the store storage in pieces, so
+ * the form never offers what the server would refuse.
  */
 export async function GET(req: Request) {
   const session = await verifySession(cookies().get(SESSION_COOKIE)?.value);
@@ -43,17 +54,24 @@ export async function GET(req: Request) {
   const db = getServerSupabase();
   if (!db) return NextResponse.json({ error: "db_error" }, { status: 503 });
   const actor = await loadWriteoffActor(db, session.uid);
-  if (!actor || !actor.stores.some((s) => s.id === storeId)) {
+  const store = actor?.stores.find((s) => s.id === storeId);
+  if (!actor || !store) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  // Leftovers (never blocks the screen).
-  let leftStatus: "ok" | "storage_unmapped" | "poster_unavailable" = "ok";
-  let left: Map<number, number> | null = null;
+  // Verification chain + store storage ingredients (never blocks the screen;
+  // the form shows why proceeding is impossible).
+  let leftStatus: "ok" | "chain_error" | "poster_unavailable" = "ok";
+  let chainError: ChainError | null = null;
+  let ingredients: Map<number, StorageIngredient> | null = null;
   try {
-    const storageId = await resolveStorageId(storeId, token);
-    if (storageId == null) leftStatus = "storage_unmapped";
-    else left = await loadLeftoverMap(storageId, token);
+    const chain = checkStoreChain(await loadChainData(token), store);
+    if (!chain.ok) {
+      leftStatus = "chain_error";
+      chainError = chain.error;
+    } else {
+      ingredients = await loadStorageIngredients(chain.fromStorage, token);
+    }
   } catch {
     leftStatus = "poster_unavailable";
   }
@@ -78,12 +96,21 @@ export async function GET(req: Request) {
 
   const withLeft = categories.map((c) => ({
     ...c,
-    items: c.items.map((it) => ({ ...it, left: left ? (left.get(it.ingredient_id) ?? 0) : null })),
+    items: c.items.map((it) => {
+      if (!ingredients) return { ...it, left: null, blocked: null };
+      const check = checkLinesInStorage([{ ...it, num: 1 }], ingredients);
+      return {
+        ...it,
+        left: ingredients.get(it.ingredient_id)?.left ?? 0,
+        blocked: check.ok ? null : check.error,
+      };
+    }),
   }));
 
   return NextResponse.json({
     categories: withLeft,
     left_status: leftStatus,
+    chain_error: chainError,
     today,
     today_status: todayStatus,
   });

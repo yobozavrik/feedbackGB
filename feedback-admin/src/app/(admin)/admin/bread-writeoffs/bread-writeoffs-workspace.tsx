@@ -36,12 +36,19 @@ const STATUS_LABEL: Record<BreadActRow["status"], string> = {
 };
 
 function statusLabel(row: BreadActRow): string {
-  return row.status === "posted" && row.dry_run ? "Сухий прогін" : STATUS_LABEL[row.status];
+  if (row.status === "posted" && row.dry_run) return "Сухий прогін";
+  if (row.status === "posted" && row.last_error === "readback_mismatch") return "Проведено, розбіжність з Poster";
+  if (row.status === "posted" && row.last_error === "readback_unavailable") return "Проведено, не звірено";
+  return STATUS_LABEL[row.status];
 }
 
 function statusTag(row: BreadActRow) {
   if (row.status === "posted") {
-    return row.dry_run ? <Tag color="warning">Сухий прогін</Tag> : <Tag color="success">Проведено</Tag>;
+    if (row.dry_run) return <Tag color="warning">Сухий прогін</Tag>;
+    // Chain check 5: the Poster moving was read back after creation.
+    if (row.last_error === "readback_mismatch") return <Tag color="error">Розбіжність з Poster</Tag>;
+    if (row.last_error === "readback_unavailable") return <Tag color="orange">Не звірено з Poster</Tag>;
+    return <Tag color="success">Проведено</Tag>;
   }
   if (row.status === "failed") return <Tag color="error">Помилка Poster</Tag>;
   if (row.status === "uncertain") return <Tag color="processing">Перевіряється</Tag>;
@@ -244,6 +251,20 @@ export function BreadWriteoffsWorkspace() {
                 type="warning"
                 showIcon
                 message={`Не проведено в Poster: ${summary.not_posted}. Продавчиня може натиснути «Повторити» в «Мої акти».`}
+              />
+            ) : null}
+            {summary.readback_mismatch > 0 ? (
+              <Alert
+                type="error"
+                showIcon
+                message={`Розбіжність з Poster: ${summary.readback_mismatch} акт(ів) — переміщення в Poster відрізняється від акта (склад або позиції). Перевірте його в Poster вручну.`}
+              />
+            ) : null}
+            {summary.readback_unverified > 0 ? (
+              <Alert
+                type="warning"
+                showIcon
+                message={`Не звірено з Poster: ${summary.readback_unverified} акт(ів) — переміщення створено, але прочитати його назад не вдалося. Перевірте номер переміщення в Poster.`}
               />
             ) : null}
             {summary.dry_run_acts > 0 ? (

@@ -14,6 +14,7 @@ const runtime = vi.hoisted(() => ({
 vi.mock("@/lib/writeoffRuntime", () => runtime);
 vi.mock("@/lib/writeoff", () => ({
   BREAD_WRITEOFF_STORAGE_ID: 54,
+  BREAD_WRITEOFF_STORAGE_NAME: "Списання ХЛІБА",
   getWriteoffCatalog: vi.fn(async () => [
     { category_id: "36", category_name: "Крафтовий хліб", items: [
       { product_id: 833, ingredient_id: 1884, name: "Багет", unit: "шт", category_id: "36", category_name: "Крафтовий хліб" },
@@ -23,7 +24,42 @@ vi.mock("@/lib/writeoff", () => ({
     new Map(cats.flatMap((c) => c.items.map((i) => [i.product_id, i]))),
   loadLeftoverMap: vi.fn(async () => new Map([[1884, 6]])),
 }));
-vi.mock("@/lib/stock", () => ({ resolveStorageId: vi.fn(async () => 34), getSellerStores: vi.fn() }));
+vi.mock("@/lib/stock", () => ({ getSellerStores: vi.fn() }));
+
+// Chain checks run for real; only the two Poster reads are faked.
+// Default world: spot 7 «Центральний» → storage 34 «Магазин "Центральний"»,
+// storage 54 «Списання ХЛІБА», ingredient 1884 on storage 34 in pieces.
+const chain = vi.hoisted(() => ({
+  data: null as unknown as { spots: unknown[]; storages: unknown[] },
+  ingredients: null as unknown as Map<number, { left: number; unit: string; type: string }>,
+  fail: false,
+}));
+function defaultChain() {
+  chain.data = {
+    spots: [
+      { spot_id: 7, spot_name: "Центральний", storages: [{ storage_id: 34 }] },
+      { spot_id: 8, spot_name: "Інший", storages: [{ storage_id: 35 }] },
+    ],
+    storages: [
+      { storage_id: 34, storage_name: 'Магазин "Центральний"', delete: "0" },
+      { storage_id: 35, storage_name: 'Магазин "Інший"', delete: "0" },
+      { storage_id: 54, storage_name: "Списання ХЛІБА", delete: "0" },
+    ],
+  };
+  chain.ingredients = new Map([[1884, { left: 6, unit: "p", type: "2" }]]);
+  chain.fail = false;
+}
+vi.mock("@/lib/writeoffChecks", async (orig) => ({
+  ...(await orig<typeof import("@/lib/writeoffChecks")>()),
+  loadChainData: vi.fn(async () => {
+    if (chain.fail) throw new Error("poster_unavailable");
+    return chain.data;
+  }),
+  loadStorageIngredients: vi.fn(async (storageId: number) => {
+    calls.push(`poster.leftovers:${storageId}`);
+    return chain.ingredients;
+  }),
+}));
 
 import { cancelAct, retryAct, submitAct } from "@/lib/writeoffFlow";
 import type { WriteoffActor } from "@/lib/writeoffAccess";
@@ -46,6 +82,7 @@ function posterDeps() {
       createMoving: vi.fn(async () => { calls.push("poster.create"); return 189512; }),
       listMoves: vi.fn(async () => []),
       getMoveLines: vi.fn(async () => null),
+      getMove: vi.fn(async () => ({ from_storage: 34, to_storage: 54, lines: [{ product_id: 833, num: 8, type: 2 }] })),
     },
     telegram: null,
     buildCaption: () => "c",
@@ -71,6 +108,7 @@ function storedAct(over: Partial<ActRow> = {}): ActRow {
 let deps: ReturnType<typeof posterDeps>;
 beforeEach(() => {
   calls.length = 0;
+  defaultChain();
   vi.clearAllMocks();
   deps = posterDeps();
   runtime.buildWriteoffDeps.mockReturnValue(deps);
@@ -85,7 +123,7 @@ beforeEach(() => {
 describe("submitAct", () => {
   it("order: insert → photo stored → Poster moving; response carries act code and moving", async () => {
     const res = await submitAct({}, "tok", seller, sub, new Date("2026-12-03T16:42:00Z"));
-    expect(calls.slice(0, 3)).toEqual(["db.insert", "photo.upload", "poster.create"]);
+    expect(calls.slice(0, 4)).toEqual(["poster.leftovers:34", "db.insert", "photo.upload", "poster.create"]);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ ok: true, status: "posted", moving_id: 189512, total_qty: 8, over_stock_count: 1 });
     const inserted = runtime.insertAct.mock.calls[0][1];
@@ -152,6 +190,85 @@ describe("submitAct", () => {
   });
 });
 
+describe("verification chain (spot → storage → «Списання ХЛІБА» → products in pieces)", () => {
+  function expectNothingWritten() {
+    expect(runtime.insertAct).not.toHaveBeenCalled();
+    expect(runtime.uploadActPhoto).not.toHaveBeenCalled();
+    expect(deps.poster.createMoving).not.toHaveBeenCalled();
+  }
+
+  it("Героїв Майдану shape: spot → storage «Магазин Героїв Майдану» → 54 passes", async () => {
+    chain.data.spots.push({ spot_id: 9, spot_name: "Героїв Майдану", storages: [{ storage_id: 5 }] });
+    chain.data.storages.push({ storage_id: 5, storage_name: 'Магазин "Героїв Майдану"', delete: "0" });
+    const admin: WriteoffActor = { uid: "a1", isAdmin: true, stores: [{ id: 9, name: "Героїв Майдану", kind: "home" }] };
+    const res = await submitAct({}, "tok", admin, { ...sub, storeId: 9 });
+    expect(res.status).toBe(200);
+    expect(runtime.insertAct.mock.calls[0][1]).toMatchObject({ store_id: 9, from_storage_id: 5, to_storage_id: 54, source: "admin" });
+  });
+
+  it("store name trailing spaces / quotes do not matter («Берегомет »)", async () => {
+    chain.data.spots[0] = { spot_id: 7, spot_name: "  Центральний ", storages: [{ storage_id: 34 }] };
+    const res = await submitAct({}, "tok", { ...seller, stores: [{ id: 7, name: "Центральний ", kind: "home" }] }, sub);
+    expect(res.status).toBe(200);
+  });
+
+  it.each([
+    ["spot missing in Poster", () => { chain.data.spots = chain.data.spots.filter((s) => (s as { spot_id: number }).spot_id !== 7); }, "spot_not_found"],
+    ["spot is another store (id drift)", () => { (chain.data.spots[0] as { spot_name: string }).spot_name = "Кварц"; }, "spot_name_mismatch"],
+    ["spot has no storage", () => { (chain.data.spots[0] as { storages: unknown[] }).storages = []; }, "storage_unmapped"],
+    ["spot has two storages", () => { (chain.data.spots[0] as { storages: unknown[] }).storages = [{ storage_id: 34 }, { storage_id: 35 }]; }, "storage_unmapped"],
+    ["store storage deleted", () => { (chain.data.storages[0] as { delete: string }).delete = "1"; }, "storage_not_found"],
+    ["spot points to another store's storage", () => { (chain.data.spots[0] as { storages: unknown[] }).storages = [{ storage_id: 35 }]; }, "storage_name_mismatch"],
+    ["«Списання ХЛІБА» renamed", () => { (chain.data.storages[2] as { storage_name: string }).storage_name = "Списання ТОРТІВ"; }, "destination_invalid"],
+    ["«Списання ХЛІБА» deleted", () => { (chain.data.storages[2] as { delete: string }).delete = "1"; }, "destination_invalid"],
+    ["«Списання ХЛІБА» missing", () => { chain.data.storages.pop(); }, "destination_invalid"],
+    ["product not on the store storage", () => { chain.ingredients = new Map(); }, "product_not_in_storage"],
+    ["storage entry is an ingredient, not a product", () => { chain.ingredients = new Map([[1884, { left: 6, unit: "p", type: "1" }]]); }, "product_not_in_storage"],
+    ["counted in kg on the storage", () => { chain.ingredients = new Map([[1884, { left: 6, unit: "kg", type: "2" }]]); }, "unit_not_pieces"],
+  ])("%s → 409 %s, nothing written, Poster untouched", async (_name, breakIt, error) => {
+    breakIt();
+    const res = await submitAct({}, "tok", seller, sub);
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe(error);
+    expectNothingWritten();
+  });
+
+  it("Poster unreadable during the chain → 502 poster_unavailable, nothing written", async () => {
+    chain.fail = true;
+    const res = await submitAct({}, "tok", seller, sub);
+    expect(res).toEqual({ status: 502, body: { error: "poster_unavailable" } });
+    expectNothingWritten();
+  });
+
+  it("failing product line reports its product_id", async () => {
+    chain.ingredients = new Map([[1884, { left: 6, unit: "kg", type: "2" }]]);
+    const res = await submitAct({}, "tok", seller, sub);
+    expect(res.body).toMatchObject({ error: "unit_not_pieces", product_id: 833 });
+  });
+
+  it("retry: spot now maps to another storage → 409 storage_changed, no claim, no Poster", async () => {
+    runtime.findActBy.mockResolvedValue(storedAct({ from_storage_id: 33 }));
+    chain.data.storages.push({ storage_id: 33, storage_name: 'Магазин "Центральний"', delete: "0" });
+    const res = await submitAct({}, "tok", seller, sub);
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe("storage_changed");
+    expect(runtime.claimAct).not.toHaveBeenCalled();
+    expect(deps.poster.createMoving).not.toHaveBeenCalled();
+  });
+
+  it("retry: product meanwhile counted in kg → 409 unit_not_pieces, no claim", async () => {
+    chain.ingredients = new Map([[1884, { left: 6, unit: "kg", type: "2" }]]);
+    const res = await retryAct({}, "tok", seller, storedAct());
+    expect(res.body.error).toBe("unit_not_pieces");
+    expect(runtime.claimAct).not.toHaveBeenCalled();
+  });
+
+  it("response of a real post carries the read-back verdict", async () => {
+    const res = await submitAct({}, "tok", seller, sub);
+    expect(res.body).toMatchObject({ status: "posted", verified: true });
+  });
+});
+
 describe("retryAct", () => {
   it("another seller's act → 403", async () => {
     const res = await retryAct({}, "tok", { ...seller, uid: "u2" }, storedAct());
@@ -180,7 +297,7 @@ describe("retryAct", () => {
 
   it("photo never stored, resent with the form → uploaded first, then Poster", async () => {
     await retryAct({}, "tok", seller, storedAct({ last_error: "photo_upload_failed" }), sub.photo);
-    expect(calls.slice(0, 3)).toEqual(["db.claim", "photo.upload", "poster.create"]);
+    expect(calls.slice(0, 4)).toEqual(["poster.leftovers:34", "db.claim", "photo.upload", "poster.create"]);
   });
 
   it("uncertain act → Poster lookup before create", async () => {

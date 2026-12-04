@@ -3,7 +3,9 @@ import { PriorityCard } from "@/components/CategoryGrid";
 import { getCategory } from "@/lib/categories";
 import { ChevronRightIcon } from "@/components/icons";
 import Link from "next/link";
-import { writeoffEnabled } from "@/lib/writeoffRuntime";
+import { cookies } from "next/headers";
+import { SESSION_COOKIE, isAdminTier, verifySession } from "@/lib/session";
+import { writeoffAllowedFor } from "@/lib/writeoffRuntime";
 
 export const dynamic = "force-dynamic";
 
@@ -68,6 +70,9 @@ export default async function ProductsMenuPage() {
   const defect = getCategory("defect");
 
   const categories = [missing, overstock, defect].filter(Boolean);
+  // Tile visibility only (cookie role); the API re-reads the role from the DB.
+  const sess = await verifySession(cookies().get(SESSION_COOKIE)?.value);
+  const writeoffVisible = writeoffAllowedFor(isAdminTier(sess?.role));
 
   return (
     <main className="relative">
@@ -89,7 +94,7 @@ export default async function ProductsMenuPage() {
       </h2>
 
       <div className="space-y-3">
-        {STORE_ACTIONS.filter((a) => a.href !== "/products-menu/writeoff" || writeoffEnabled()).map((a) => (
+        {STORE_ACTIONS.filter((a) => a.href !== "/products-menu/writeoff" || writeoffVisible).map((a) => (
           <ActionCard key={a.href} {...a} />
         ))}
       </div>

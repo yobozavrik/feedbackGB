@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { Header } from "@/components/Header";
 import { WriteoffForm } from "@/components/WriteoffForm";
-import { writeoffEnabled } from "@/lib/writeoffRuntime";
+import { cookies } from "next/headers";
+import { SESSION_COOKIE, isAdminTier, verifySession } from "@/lib/session";
+import { writeoffAllowedFor } from "@/lib/writeoffRuntime";
 
 export const dynamic = "force-dynamic";
 
@@ -12,8 +14,10 @@ export const dynamic = "force-dynamic";
  * → «Списання ХЛІБА» (54) and posts the photo to the report group.
  * The header lives in the form: its back link changes per step.
  */
-export default function WriteoffPage() {
-  if (!writeoffEnabled()) {
+export default async function WriteoffPage() {
+  // Visibility only (cookie role); the API re-reads the role from the DB.
+  const sess = await verifySession(cookies().get(SESSION_COOKIE)?.value);
+  if (!writeoffAllowedFor(isAdminTier(sess?.role))) {
     return (
       <main className="relative">
         <Header subtitle="Списання хлібу" back={{ href: "/products-menu", label: "Назад" }} />

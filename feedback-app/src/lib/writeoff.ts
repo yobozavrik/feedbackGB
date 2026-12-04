@@ -1,6 +1,5 @@
 import { loadPosterCatalog } from "./stock";
 import { posterRequest } from "./poster";
-import { formatProductUnitUk } from "./productUnits";
 import { isWriteoffProductHidden } from "./writeoffHidden";
 
 /** Categories offered for bread write-off: Крафтовий хліб (36), Пиріжечки (38). */
@@ -9,6 +8,15 @@ export const WRITEOFF_CATEGORY_IDS = new Set<string>(["36", "38"]);
 /** Destination storage «Списання ХЛІБА» (Poster storage_id 54). Overridable via env. */
 export const BREAD_WRITEOFF_STORAGE_ID = Number(process.env.BREAD_WRITEOFF_STORAGE_ID) || 54;
 export const BREAD_WRITEOFF_STORAGE_NAME = "Списання ХЛІБА";
+
+/**
+ * Bread is written off in pieces only. Poster's product card says unit "kg"
+ * (that is the item's weight, `out` grams), but these products are not
+ * weighed (`weight_flag` 0) and their storage ingredient is counted in pieces
+ * (`ingredient_unit` "p"); real movings to storage 54 carry piece counts.
+ * The unit is therefore fixed, never taken from the product card.
+ */
+export const WRITEOFF_UNIT = "шт";
 
 export interface WriteoffItem {
   product_id: number;
@@ -29,17 +37,25 @@ type RawProduct = {
   product_name: string;
   menu_category_id?: string | number;
   ingredient_id?: string | number;
+  type?: string | number;
+  weight_flag?: string | number;
   unit?: string;
 };
 
-function toUnit(code: string | undefined): string {
-  const u = formatProductUnitUk(code);
-  return u && u !== "Невідома одиниця" ? u : "шт";
+/**
+ * Chain check «product»: a write-off line must be a Poster товар (type 2) that
+ * is sold by the piece (weight_flag 0) and has a storage ingredient. Anything
+ * else (dish, semi-finished, weighed item) is never offered or accepted.
+ */
+export function isPieceProduct(p: RawProduct): boolean {
+  const ing = p.ingredient_id != null ? Number(p.ingredient_id) : 0;
+  return String(p.type ?? "") === "2" && String(p.weight_flag ?? "0") === "0" && Number.isSafeInteger(ing) && ing > 0;
 }
 
 /**
  * Products eligible for bread write-off: menu items in categories 36/38 that
- * carry a storage ingredient_id, minus the parked ones (writeoffHidden). Grouped by category (хліб first, then пиріжки).
+ * are piece товари with a storage ingredient (isPieceProduct), minus the parked
+ * ones (writeoffHidden). Grouped by category (хліб first, then пиріжки).
  */
 export async function getWriteoffCatalog(token: string): Promise<WriteoffCategory[]> {
   const { products, categories } = await loadPosterCatalog(token);
@@ -52,8 +68,8 @@ export async function getWriteoffCatalog(token: string): Promise<WriteoffCategor
     // Parked products (shared/lib/writeoffHidden.ts): not offered and, since the
     // server validates against this catalog, not accepted either.
     if (isWriteoffProductHidden(Number(p.product_id))) continue;
-    const ing = p.ingredient_id != null ? Number(p.ingredient_id) : 0;
-    if (!ing) continue;
+    if (!isPieceProduct(p)) continue;
+    const ing = Number(p.ingredient_id);
 
     let cat = byCat.get(cid);
     if (!cat) {
@@ -64,7 +80,7 @@ export async function getWriteoffCatalog(token: string): Promise<WriteoffCategor
       product_id: Number(p.product_id),
       ingredient_id: ing,
       name: p.product_name,
-      unit: toUnit(p.unit),
+      unit: WRITEOFF_UNIT,
       category_id: cid,
       category_name: cat.category_name,
     });

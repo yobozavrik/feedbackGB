@@ -46,6 +46,9 @@ export interface BreadSummary {
   dry_run_acts: number;
   /** shown in the table, excluded from every other KPI */
   cancelled_acts: number;
+  /** real posted acts whose Poster moving did not match on read-back (or could not be read back) */
+  readback_mismatch: number;
+  readback_unverified: number;
   products: Array<{ name: string; qty: number }>;
 }
 
@@ -72,6 +75,8 @@ export function summarizeBreadActs(all: BreadActRow[]): BreadSummary {
     not_posted: rows.filter((r) => r.status === "failed" || r.status === "uncertain").length,
     dry_run_acts: rows.filter((r) => r.dry_run).length,
     cancelled_acts: all.length - rows.length,
+    readback_mismatch: real.filter((r) => r.last_error === "readback_mismatch").length,
+    readback_unverified: real.filter((r) => r.last_error === "readback_unavailable").length,
     products: [...products.entries()]
       .map(([name, qty]) => ({ name, qty }))
       .sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, "uk")),

@@ -3,13 +3,15 @@
  * Routes stay thin; this module glues access, catalog, DB and the engine.
  */
 import { randomUUID } from "node:crypto";
-import { resolveStorageId } from "./stock";
+import { getWriteoffCatalog, writeoffCatalogMap } from "./writeoff";
 import {
-  BREAD_WRITEOFF_STORAGE_ID,
-  getWriteoffCatalog,
-  loadLeftoverMap,
-  writeoffCatalogMap,
-} from "./writeoff";
+  checkLinesInStorage,
+  checkStoreChain,
+  loadChainData,
+  loadStorageIngredients,
+  type ChainError,
+  type StorageIngredient,
+} from "./writeoffChecks";
 import {
   actCodeFor,
   computeLines,
@@ -52,11 +54,67 @@ export function actPayload(act: ActRow, result?: ProcessResult): Record<string, 
     moving_id: result ? result.moving_id : act.poster_moving_id,
     dry_run: result ? result.dry_run : act.dry_run,
     telegram: result?.telegram ?? (act.tg_notified_at ? "sent" : "skipped"),
+    // Read-back of the Poster moving: true = matches the act, false = differs.
+    verified: result?.verified ?? (act.status === "posted" && !act.dry_run && act.poster_moving_id != null
+      ? act.last_error === "readback_mismatch" ? false : act.last_error === "readback_unavailable" ? null : true
+      : null),
     total_qty: act.total_qty,
     positions: act.lines.length,
     over_stock_count: act.over_stock_count,
     created_at: act.created_at,
   };
+}
+
+/**
+ * Chain checks 1–4 against live Poster data (see writeoffChecks). Runs before
+ * a new act is stored and again before every retry, so nothing is ever posted
+ * to a storage or with a product that no longer matches. Poster unreadable →
+ * 502 (nothing was written, the client may simply try again).
+ */
+async function verifyChain(
+  token: string,
+  store: { id: number; name: string },
+  lines: Array<{ product_id: number; ingredient_id: number; num: number }> | null,
+  expected?: { fromStorage: number; toStorage: number },
+): Promise<
+  | {
+      ok: true;
+      fromStorage: number;
+      toStorage: number;
+      ingredients: Map<number, StorageIngredient>;
+      leftovers: Map<number, number>;
+    }
+  | { ok: false; flow: FlowResult }
+> {
+  let data;
+  try {
+    data = await loadChainData(token);
+  } catch {
+    return { ok: false, flow: fail(502, "poster_unavailable") };
+  }
+  const chain = checkStoreChain(data, store, {
+    expectedFromStorage: expected?.fromStorage,
+    toStorage: expected?.toStorage,
+  });
+  if (!chain.ok) return { ok: false, flow: fail(409, chain.error) };
+
+  let ingredients;
+  try {
+    ingredients = await loadStorageIngredients(chain.fromStorage, token);
+  } catch {
+    return { ok: false, flow: fail(502, "poster_unavailable") };
+  }
+  if (lines) {
+    const linesOk = checkLinesInStorage(lines, ingredients);
+    if (!linesOk.ok) return { ok: false, flow: chainFail(linesOk.error, linesOk.product_id) };
+  }
+  const leftovers = new Map<number, number>();
+  for (const [id, ing] of ingredients) leftovers.set(id, ing.left);
+  return { ok: true, fromStorage: chain.fromStorage, toStorage: chain.toStorage, ingredients, leftovers };
+}
+
+function chainFail(error: ChainError, productId?: number): FlowResult {
+  return fail(409, error, productId != null ? { product_id: productId } : {});
 }
 
 function resultToFlow(act: ActRow, result: ProcessResult): FlowResult {
@@ -99,6 +157,13 @@ export async function retryAct(
     if (needsPhoto && (!photo || photo.mime !== act.photo_mime)) {
       return fail(409, "photo_missing", actPayload(act));
     }
+    // Same chain as a new act, pinned to the storages stored on the act: if
+    // the spot's storage changed meanwhile, the retry is refused, not re-routed.
+    const chain = await verifyChain(token, store, act.lines, {
+      fromStorage: act.from_storage_id,
+      toStorage: act.to_storage_id,
+    });
+    if (!chain.ok) return { status: chain.flow.status, body: { ...chain.flow.body, ...actPayload(act) } };
     if (!(await claimAct(db, act, previous))) return fail(409, "in_progress", actPayload(act));
 
     if (needsPhoto && photo && !(await uploadActPhoto(db, act.photo_path, photo.bytes, photo.mime))) {
@@ -178,24 +243,17 @@ export async function submitAct(
     } catch {
       return fail(502, "poster_unavailable");
     }
-    let fromStorage: number | null;
-    try {
-      fromStorage = await resolveStorageId(sub.storeId, token);
-    } catch {
-      return fail(502, "poster_unavailable");
-    }
-    if (fromStorage == null) return fail(409, "storage_unmapped");
+    // Chain checks 1–3 (spot → store storage → «Списання ХЛІБА») and the
+    // store storage's ingredients; then lines are built and checked (4).
+    const chain = await verifyChain(token, store, null);
+    if (!chain.ok) return chain.flow;
+    const fromStorage = chain.fromStorage;
 
-    let leftovers: Map<number, number> | null = null;
-    try {
-      leftovers = await loadLeftoverMap(fromStorage, token);
-    } catch {
-      leftovers = null; // shown as «залишок невідомий»; never blocks the act
-    }
-
-    const computed = computeLines(sub.items, catalog, leftovers);
+    const computed = computeLines(sub.items, catalog, chain.leftovers);
     if ("error" in computed) return fail(422, computed.error);
     const lines = computed.lines;
+    const linesOk = checkLinesInStorage(lines, chain.ingredients);
+    if (!linesOk.ok) return chainFail(linesOk.error, linesOk.product_id);
 
     const id = randomUUID();
     const movingDate = kyivMovingDate(now);
@@ -204,7 +262,7 @@ export async function submitAct(
       act_code: actCodeFor(id),
       store_id: sub.storeId,
       from_storage_id: fromStorage,
-      to_storage_id: BREAD_WRITEOFF_STORAGE_ID,
+      to_storage_id: chain.toStorage,
       created_by: actor.uid,
       source,
       client_submission_id: sub.csid,

@@ -43,6 +43,7 @@ import { GET as photoLink } from "@/app/api/r/writeoff/[id]/route";
 import { POST as cancelRoute } from "@/app/api/writeoff/[id]/cancel/route";
 import { POST as retryRoute } from "@/app/api/writeoff/[id]/retry/route";
 import { writeoffEnabled } from "@/lib/writeoffRuntime";
+import { loadWriteoffActor } from "@/lib/writeoffAccess";
 import { middleware } from "@/middleware";
 import { NextRequest } from "next/server";
 
@@ -112,6 +113,37 @@ describe("kill switch BREAD_WRITEOFF_ENABLED (creating Poster movings is frozen 
     vi.stubEnv("BREAD_WRITEOFF_ENABLED", "0");
     state.session = null;
     expect((await POST(form())).status).toBe(401);
+  });
+
+  it("disabled, but the actor is an admin (role from the DB) → POST reaches the flow", async () => {
+    vi.stubEnv("BREAD_WRITEOFF_ENABLED", undefined as unknown as string);
+    vi.mocked(loadWriteoffActor).mockResolvedValueOnce({
+      uid: "u1",
+      isAdmin: true,
+      stores: [{ id: 7, name: "Ц", kind: "home" }],
+    } as Awaited<ReturnType<typeof loadWriteoffActor>>);
+    const res = await POST(form());
+    expect(res.status).toBe(200);
+    expect(submitAct).toHaveBeenCalledTimes(1);
+  });
+
+  it("disabled, admin → retry passes the switch (then 404 for an unknown act, not 503)", async () => {
+    vi.stubEnv("BREAD_WRITEOFF_ENABLED", undefined as unknown as string);
+    vi.mocked(loadWriteoffActor).mockResolvedValueOnce({
+      uid: "u1",
+      isAdmin: true,
+      stores: [{ id: 7, name: "Ц", kind: "home" }],
+    } as Awaited<ReturnType<typeof loadWriteoffActor>>);
+    const res = await retryRoute(new Request("http://local/x", { method: "POST" }), { params: { id: CSID } });
+    expect(res.status).toBe(404);
+  });
+
+  it("a seller cookie claiming admin does not help: the switch uses the DB actor", async () => {
+    vi.stubEnv("BREAD_WRITEOFF_ENABLED", undefined as unknown as string);
+    state.session = { uid: "u1", role: "admin" };
+    const res = await POST(form());
+    expect(res.status).toBe(503);
+    expect(submitAct).not.toHaveBeenCalled();
   });
 });
 

@@ -37,6 +37,8 @@ interface Item {
   category_id: string;
   category_name: string;
   left?: number | null;
+  /** Server chain check: the item is not on the store storage in pieces. */
+  blocked?: string | null;
 }
 interface Category {
   category_id: string;
@@ -118,6 +120,46 @@ const ERROR_TEXT: Record<string, { title: string; text: string; canRetry: boolea
     text: "Для цього магазину в Poster немає одного складу. Зверніться до адміністратора.",
     canRetry: false,
   },
+  spot_not_found: {
+    title: "Магазин не знайдено в Poster",
+    text: "Зверніться до адміністратора: магазин не зіставлено з точкою Poster.",
+    canRetry: false,
+  },
+  spot_name_mismatch: {
+    title: "Магазин не збігається з Poster",
+    text: "Назва точки в Poster інша. Зверніться до адміністратора.",
+    canRetry: false,
+  },
+  storage_not_found: {
+    title: "Склад магазину не знайдено",
+    text: "Склад у Poster видалено або змінено. Зверніться до адміністратора.",
+    canRetry: false,
+  },
+  storage_name_mismatch: {
+    title: "Склад не збігається з магазином",
+    text: "У Poster до точки прив'язано склад з іншою назвою. Зверніться до адміністратора.",
+    canRetry: false,
+  },
+  storage_changed: {
+    title: "Склад магазину змінився",
+    text: "Після створення акта склад у Poster змінено. Акт не проведено, зверніться до адміністратора.",
+    canRetry: false,
+  },
+  destination_invalid: {
+    title: "Склад «Списання ХЛІБА» недоступний",
+    text: "Склад списання в Poster не знайдено або перейменовано. Зверніться до адміністратора.",
+    canRetry: false,
+  },
+  product_not_in_storage: {
+    title: "Позиції немає на складі магазину",
+    text: "Оновіть сторінку й оберіть позиції ще раз.",
+    canRetry: false,
+  },
+  unit_not_pieces: {
+    title: "Позиція обліковується не в штуках",
+    text: "Таку позицію не можна списати з апки. Зверніться до адміністратора.",
+    canRetry: false,
+  },
   product_not_allowed: {
     title: "Позицію не можна списати",
     text: "Оновіть сторінку й оберіть позиції ще раз.",
@@ -179,6 +221,7 @@ export function WriteoffForm() {
   const [selected, setSelected] = useState<number | null>(null);
   const [categories, setCategories] = useState<Category[] | null>(null);
   const [leftStatus, setLeftStatus] = useState<string>("ok");
+  const [chainError, setChainError] = useState<string | null>(null);
   const [today, setToday] = useState<TodayAct[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [catalogLoading, setCatalogLoading] = useState(false);
@@ -243,10 +286,12 @@ export function WriteoffForm() {
       const data = (await res.json()) as {
         categories: Category[];
         left_status?: string;
+        chain_error?: string | null;
         today?: TodayAct[];
       };
       setCategories(data.categories);
       setLeftStatus(data.left_status ?? "ok");
+      setChainError(data.chain_error ?? null);
       setToday(data.today ?? []);
     } catch {
       setLoadError("Не вдалося завантажити каталог. Перевірте зв'язок і спробуйте ще раз.");
@@ -267,7 +312,10 @@ export function WriteoffForm() {
   const total = chosen.reduce((acc, it) => acc + it.num, 0);
   const overStock = chosen.filter((it) => it.left != null && it.num > (it.left as number));
   const store = stores?.find((s) => s.id === selected) ?? null;
-  const canContinue = selected != null && chosen.length > 0 && photo != null && !photoBusy;
+  // The server refuses an act when the chain (spot → storage → «Списання
+  // ХЛІБА») fails or Poster cannot be read — do not let the seller fill it in.
+  const canContinue =
+    selected != null && chosen.length > 0 && photo != null && !photoBusy && leftStatus === "ok";
 
   const setItemQty = useCallback(
     (productId: number, value: number) => {
@@ -691,10 +739,25 @@ export function WriteoffForm() {
             </div>
           ) : null}
 
-          {leftStatus !== "ok" ? (
-            <p className="mb-3 px-1 text-[12px] text-ink-500">
-              Залишки з Poster зараз недоступні — списати можна, залишок перевірить адміністратор.
-            </p>
+          {leftStatus === "chain_error" ? (
+            <div className="callout callout-danger mb-3">
+              <AlertTriangleIcon size={18} className="callout-icon" />
+              <div>
+                <span className="callout-title">{ERROR_TEXT[chainError ?? ""]?.title ?? "Магазин не зіставлено з Poster"}</span>
+                {ERROR_TEXT[chainError ?? ""]?.text ?? "Списання для цього магазину зараз неможливе. Зверніться до адміністратора."}
+              </div>
+            </div>
+          ) : leftStatus !== "ok" ? (
+            <div className="callout callout-danger mb-3">
+              <AlertTriangleIcon size={18} className="callout-icon" />
+              <div>
+                <span className="callout-title">Poster зараз недоступний</span>
+                Перевірити склад і залишки не вдалося, тому провести акт зараз не можна.{" "}
+                <button type="button" className="link" onClick={() => selected != null && void loadCatalog(selected)}>
+                  Спробувати ще раз
+                </button>
+              </div>
+            </div>
           ) : null}
 
           {(categories ?? []).map((cat) => {
@@ -831,11 +894,16 @@ export function WriteoffForm() {
 
 function WriteoffStepper({ item, value, onChange }: { item: Item; value: number; onChange: (v: number) => void }) {
   const over = item.left != null && value > item.left;
+  const blocked = !!item.blocked;
   return (
     <div className="flex items-center justify-between py-1.5">
       <div className="min-w-0 pr-2">
         <div className={`text-[13px] ${value > 0 ? "font-semibold text-ink-900" : "text-ink-700"}`}>{item.name}</div>
-        {over ? (
+        {blocked ? (
+          <div className="text-[12px] font-medium text-danger">
+            {item.blocked === "unit_not_pieces" ? "облік не в штуках — не списується" : "немає на складі магазину"}
+          </div>
+        ) : over ? (
           <div className="flex items-center gap-1 text-[12px] font-medium text-warning">
             <AlertTriangleIcon size={13} strokeWidth={2} />
             більше залишку ({item.left} шт)
@@ -858,6 +926,7 @@ function WriteoffStepper({ item, value, onChange }: { item: Item; value: number;
           inputMode="numeric"
           value={value === 0 ? "" : String(value)}
           onChange={(e) => onChange(Number(e.target.value.replace(/\D/g, "")) || 0)}
+          disabled={blocked}
           placeholder="0"
           aria-label={`кількість: ${item.name}`}
           className={`h-8 w-12 rounded-app border text-center text-input font-semibold text-ink-900 ${
@@ -867,12 +936,14 @@ function WriteoffStepper({ item, value, onChange }: { item: Item; value: number;
         <button
           type="button"
           onClick={() => onChange(value + 1)}
-          className="flex h-8 w-8 items-center justify-center rounded-app border border-ink-300/40 text-[18px] text-ink-700 active:scale-90"
+          disabled={blocked}
+          className="flex h-8 w-8 items-center justify-center rounded-app border border-ink-300/40 text-[18px] text-ink-700 active:scale-90 disabled:opacity-40"
           aria-label={`більше: ${item.name}`}
         >
           +
         </button>
-        <span className="w-6 text-[11px] text-ink-500">{item.unit}</span>
+        {/* Always pieces: Poster's product card says "kg" (item weight), see WRITEOFF_UNIT. */}
+        <span className="w-6 text-[11px] text-ink-500">шт</span>
       </div>
     </div>
   );
