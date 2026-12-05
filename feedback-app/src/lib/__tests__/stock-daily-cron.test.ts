@@ -17,7 +17,7 @@ vi.mock("@/lib/stockDaily", async (orig) => ({
   }),
 }));
 
-import { GET } from "@/app/api/cron/stock-daily/route";
+import { GET, fetchCache } from "@/app/api/cron/stock-daily/route";
 import { checkCronAuthAny } from "@/lib/cronAuth";
 
 const req = (q = "", token: string | null = "stock-secret") =>
@@ -103,5 +103,13 @@ describe("checkCronAuthAny", () => {
       status: 503,
       error: "cron_secret_not_configured",
     });
+  });
+});
+
+describe("stock-daily route caching", () => {
+  // Without this, Next 14 keeps the route's Supabase GETs in the Data Cache and
+  // a second run of the day sees the first run's (empty) row list.
+  it("never caches fetches", () => {
+    expect(fetchCache).toBe("force-no-store");
   });
 });

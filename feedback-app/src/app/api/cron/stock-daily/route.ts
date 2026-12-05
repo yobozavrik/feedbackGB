@@ -13,6 +13,12 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// A GET route that never touches cookies()/headers() is "static" to Next 14:
+// force-dynamic alone still lets the Data Cache keep every GET fetch, so the
+// Supabase reads below (today's rows, stores, sellers) were served from the
+// first call's cache. Seen 2026-12-05: a 17:23 run got 15:00's empty row list
+// and re-took all stores. Never cache any fetch in this route.
+export const fetchCache = "force-no-store";
 export const maxDuration = 300;
 
 /**
