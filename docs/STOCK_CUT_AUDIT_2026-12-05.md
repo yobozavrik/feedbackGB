@@ -5,6 +5,10 @@
 Связано: [STOCK_1500_PLAN_2026-12-03.md](STOCK_1500_PLAN_2026-12-03.md),
 [VPS_MIGRATION_PLAN_2026-12-01.md](VPS_MIGRATION_PLAN_2026-12-01.md) §6.1.
 
+**Обновлено 2026-12-05 (вечер):** Берегомет (store 24) исключён из «Залишків»
+(`STOCK_EXCLUDED_STORE_IDS`), минусовые остатки подсвечены в приложении и PDF; аудит учитывает
+исключённые магазины (§2, уровень B). Ниже в §1–§4 описан код до этого изменения.
+
 Код не менялся. Всё ниже — проверка по чтению кода (`src/lib/stockDaily.ts`,
 `src/lib/stock.ts`, `src/app/api/cron/stock-daily/route.ts`) и SQL, прогнанный на проде
 только на чтение.
@@ -56,7 +60,7 @@
 | C01 | CRIT | за день есть хоть одна строка | 1, 2, 3, 9, 15 |
 | C02 | CRIT | у каждого активного магазина есть строка | 9, 16 |
 | C03 | CRIT | нет `failed` | 6, 7 |
-| C04 | WARN | `storage_unmapped` только у известных (сейчас store 24 Берегомет) | 11, 12, 13 |
+| C04 | WARN | `storage_unmapped` нет ни у кого, кроме исключённых (store 24 Берегомет) | 11, 12, 13 |
 | C05 | CRIT | у `ok` есть позиции (`total_items > 0`) | 10 |
 | C06 | CRIT | у `ok` не все остатки нулевые (`total_in_stock > 0`) | 8 |
 | C07 | WARN | у всех `ok` одинаковое число позиций (каталог общий — сейчас 332) | 10 |
@@ -78,23 +82,26 @@
 **Как запускать.** Инструмент `mcp__supabase-coolify__execute_sql` (или SQL-редактор Supabase).
 Пустая строка в первой строке `p` = сегодня по Киеву; для другой даты подставить `'2026-12-05'`.
 Важно: инструмент отклоняет запрос, если в нём есть символ «;» **где угодно**, даже внутри
-строки, — в запросе ниже его нет, не добавлять. Список известных магазинов без склада —
-`array[24]`; когда Берегомету привяжут склад, убрать 24.
+строки, — в запросе ниже его нет, не добавлять. `array[24]` — магазины, исключённые из
+«Залишків» (должен совпадать с `STOCK_EXCLUDED_STORE_IDS` в `feedback-app/src/lib/stock.ts`):
+их не ждут в срезе (C02), им можно быть без склада (C04), их продавцов без других магазинов
+не ждут в рассылке (C17). Запрос верен и до, и после выкладки исключения.
 
 ```sql
 with p as (
   select coalesce(nullif('','')::date, (now() at time zone 'Europe/Kyiv')::date) d,
-         array[24]::int[] known_unmapped
+         array[24]::int[] excluded
 ),
-act as (select id, name from feedbackgb.v_stores where is_active),
+act as (select id, name from feedbackgb.v_stores, p where is_active and id <> all(p.excluded)),
 t as (select s.* from feedbackgb.stock_daily_snapshots s, p where s.snapshot_date = p.d),
 y as (select s.* from feedbackgb.stock_daily_snapshots s, p where s.snapshot_date = p.d - 1),
 r as (select x.* from feedbackgb.stock_daily_runs x, p where x.snapshot_date = p.d),
 n as (select x.* from feedbackgb.notifications x, p where x.type = 'stock.snapshot_ready' and x.payload->>'date' = p.d::text),
 sellers as (
-  select u.id from feedbackgb.users u
+  select u.id from feedbackgb.users u, p
   where u.role = 'seller' and u.is_active
-    and (u.store_id is not null or exists (select 1 from feedbackgb.seller_store_permissions sp where sp.seller_id = u.id and sp.revoked_at is null))
+    and ((u.store_id is not null and u.store_id <> all(p.excluded))
+         or exists (select 1 from feedbackgb.seller_store_permissions sp where sp.seller_id = u.id and sp.revoked_at is null and sp.store_id <> all(p.excluded)))
 ),
 mode_items as (select mode() within group (order by (data->>'total_items')::int) m from t where status = 'ok'),
 checks as (
@@ -109,9 +116,9 @@ checks as (
          not exists (select 1 from t where status = 'failed'),
          coalesce((select string_agg(store_id||':'||coalesce(last_error,'?')||' x'||attempts, ', ') from t where status = 'failed'), '-')
   union all
-  select 'C04','WARN','без склада только известные магазины',
-         not exists (select 1 from t, p where status = 'storage_unmapped' and store_id <> all(p.known_unmapped)),
-         coalesce((select string_agg(store_id::text, ', ') from t, p where status = 'storage_unmapped' and store_id <> all(p.known_unmapped)), '-')
+  select 'C04','WARN','без склада нет никого, кроме исключённых',
+         not exists (select 1 from t, p where status = 'storage_unmapped' and store_id <> all(p.excluded)),
+         coalesce((select string_agg(store_id::text, ', ') from t, p where status = 'storage_unmapped' and store_id <> all(p.excluded)), '-')
   union all
   select 'C05','CRIT','у ok-магазина есть позиции',
          not exists (select 1 from t where status = 'ok' and coalesce((data->>'total_items')::int, 0) = 0),
@@ -362,3 +369,17 @@ C16 показывает «в базе 0».
    закрыть.
 4. **Переезд на VPS:** первую 15:00 на новом сервере проверить всем аудитом; Vercel не
    выключать, пока аудит не зелёный (план переезда, фаза 6).
+
+## 6. Исключённые магазины и минусовые остатки (2026-12-05)
+
+- **Берегомет (store 24) исключён из «Залишків»** константой `STOCK_EXCLUDED_STORE_IDS`
+  (`feedback-app/src/lib/stock.ts`): не попадает в срез 15:00, не показывается в выборе
+  магазина (ни продавцу, ни админу), запросы `/api/stock/*` по нему отвечают
+  `404 store_excluded`, его продавцы без других магазинов не получают уведомление (на 05.12 таких 0).
+  Списания хлеба это не затрагивает. Старые строки Берегомета уйдут сами через 7 дней.
+  Чтобы вернуть магазин — убрать id из константы **и** из `array[24]` в аудите.
+- **Минусовые остатки** (количество < 0 — в Poster продано больше, чем оприходовано) выделяются
+  спокойным красным: розовая подложка строки `#FDE8E8` и текст `#BA1A1A` (цвета `danger-soft` /
+  `danger` приложения). Над списком и в начале PDF — плашка «Від’ємні залишки: N — виділено
+  червоним». Галочка «Показувати нульові залишки» прячет только нули, минусы видны всегда.
+  На 05.12 у 25 магазинов 242 минусовые позиции (у Кварца 18).

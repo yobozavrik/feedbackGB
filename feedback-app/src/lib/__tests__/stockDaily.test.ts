@@ -4,6 +4,7 @@ import {
   getLatestStoreSnapshot,
   kyivParts,
   runStockDaily,
+  supabaseStockDailyRepo,
   type DailyRow,
   type RunDeps,
   type StockDailyRepo,
@@ -235,5 +236,44 @@ describe("getLatestStoreSnapshot", () => {
 
   it("throws on DB error", async () => {
     await expect(getLatestStoreSnapshot(db(null, { message: "x" }), 7)).rejects.toThrow("db_error");
+  });
+});
+
+describe("supabaseStockDailyRepo: store excluded from «Залишки» (24)", () => {
+  function db(tables: Record<string, unknown[]>) {
+    return {
+      from(table: string) {
+        const res = { data: tables[table] ?? [], error: null };
+        const chain: Record<string, unknown> = {};
+        for (const k of ["select", "eq", "is"]) chain[k] = () => chain;
+        chain.then = (ok: (v: unknown) => unknown) => Promise.resolve(res).then(ok);
+        return chain;
+      },
+    };
+  }
+
+  it("leaves it out of the cut", async () => {
+    const repo = supabaseStockDailyRepo(
+      db({ v_stores: [{ id: 7, is_active: true }, { id: 24, is_active: true }, { id: 9, is_active: false }] }),
+    );
+    expect(await repo.listStoreIds()).toEqual([7]);
+  });
+
+  it("does not notify a seller whose only stores are excluded", async () => {
+    const repo = supabaseStockDailyRepo(
+      db({
+        users: [
+          { id: "home24", store_id: 24 },
+          { id: "home24+perm7", store_id: 24 },
+          { id: "perm24only", store_id: null },
+          { id: "home7", store_id: 7 },
+        ],
+        seller_store_permissions: [
+          { seller_id: "home24+perm7", store_id: 7 },
+          { seller_id: "perm24only", store_id: 24 },
+        ],
+      }),
+    );
+    expect(await repo.listNotifiableSellerIds()).toEqual(["home24+perm7", "home7"]);
   });
 });

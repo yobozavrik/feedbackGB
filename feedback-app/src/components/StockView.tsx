@@ -78,6 +78,7 @@ const warn = "rounded-card border border-warning/40 bg-warning-soft p-4 text-bod
  */
 export function StockView({ liveEnabled }: { liveEnabled: boolean }) {
   const [stores, setStores] = useState<Store[] | null>(null);
+  const [excludedOnly, setExcludedOnly] = useState(false);
   const [storesError, setStoresError] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [daily, setDaily] = useState<Daily | null>(null);
@@ -92,9 +93,10 @@ export function StockView({ liveEnabled }: { liveEnabled: boolean }) {
       try {
         const res = await fetch("/api/stock/stores", { cache: "no-store" });
         if (!res.ok) throw new Error(String(res.status));
-        const data = (await res.json()) as { stores: Store[] };
+        const data = (await res.json()) as { stores: Store[]; excluded?: number };
         if (!active) return;
         setStores(data.stores);
+        setExcludedOnly(data.stores.length === 0 && (data.excluded ?? 0) > 0);
         if (data.stores.length === 1) setSelected(data.stores[0].id);
       } catch {
         if (active) setStoresError("Не вдалося завантажити магазини");
@@ -126,13 +128,22 @@ export function StockView({ liveEnabled }: { liveEnabled: boolean }) {
 
   if (storesError) return <p className={card}>{storesError}</p>;
   if (stores == null) return <p className="px-1 text-body text-ink-500">Завантаження…</p>;
-  if (stores.length === 0) return <p className={card}>До вашого профілю не прикріплено жодного магазину.</p>;
+  if (stores.length === 0) {
+    return (
+      <p className={card}>
+        {excludedOnly
+          ? "Для вашого магазину зріз залишків не формується."
+          : "До вашого профілю не прикріплено жодного магазину."}
+      </p>
+    );
+  }
 
   const snap = daily?.snapshot ?? null;
   const today = daily?.today ?? "";
   const todayMissing = daily != null && daily.latest_date !== today;
   const todayFailed = daily != null && daily.latest_date === today && daily.latest_status === "failed";
   const unmapped = daily != null && daily.latest_status === "storage_unmapped";
+  const negativeCount = snap ? snap.categories.reduce((n, c) => n + c.items.filter((i) => i.quantity < 0).length, 0) : 0;
 
   return (
     <div className="space-y-4">
@@ -216,22 +227,42 @@ export function StockView({ liveEnabled }: { liveEnabled: boolean }) {
                 Показувати нульові залишки
               </label>
 
+              {negativeCount > 0 && (
+                <p className="rounded-card border border-danger/20 bg-danger-soft px-4 py-2.5 text-[13px] text-danger">
+                  Від’ємні залишки: {negativeCount} — виділено червоним.
+                </p>
+              )}
+
               {snap.categories.map((cat) => {
-                const items = showZero ? cat.items : cat.items.filter((i) => i.quantity > 0);
+                // «Hide zero» hides only zeros: a negative leftover is an error worth seeing.
+                const items = showZero ? cat.items : cat.items.filter((i) => i.quantity !== 0);
                 if (items.length === 0) return null;
                 return (
                   <div key={cat.category_id} className="rounded-card border border-ink-300/20 bg-elev p-4 shadow-soft">
                     <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-ink-500">
                       {cat.category_name}
                     </div>
-                    {items.map((item) => (
-                      <div key={item.product_id} className="flex items-center justify-between py-1 text-[13px]">
-                        <span className={item.quantity > 0 ? "text-ink-700" : "text-ink-500"}>{item.name}</span>
-                        <span className={`font-bold ${item.quantity > 0 ? "text-ink-900" : "text-ink-500"}`}>
-                          {fmtQty(item.quantity)} {item.unit ?? ""}
-                        </span>
-                      </div>
-                    ))}
+                    {items.map((item) => {
+                      const negative = item.quantity < 0;
+                      return (
+                        <div
+                          key={item.product_id}
+                          data-negative={negative || undefined}
+                          className={`flex items-center justify-between py-1 text-[13px] ${
+                            negative ? "-mx-2 rounded-md bg-danger-soft px-2 text-danger" : ""
+                          }`}
+                        >
+                          <span className={negative ? "" : item.quantity > 0 ? "text-ink-700" : "text-ink-500"}>
+                            {item.name}
+                          </span>
+                          <span
+                            className={`font-bold ${negative ? "" : item.quantity > 0 ? "text-ink-900" : "text-ink-500"}`}
+                          >
+                            {fmtQty(item.quantity)} {item.unit ?? ""}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 );
               })}
@@ -240,7 +271,8 @@ export function StockView({ liveEnabled }: { liveEnabled: boolean }) {
                 <p className={card}>Немає товарів для відображення.</p>
               ) : (
                 !showZero &&
-                snap.total_in_stock === 0 && (
+                snap.total_in_stock === 0 &&
+                negativeCount === 0 && (
                   <p className={card}>
                     На момент зрізу нічого не було в наявності. Увімкніть «Показувати нульові залишки», щоб побачити весь
                     список.

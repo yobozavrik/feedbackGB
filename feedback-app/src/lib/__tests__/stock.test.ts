@@ -1,3 +1,4 @@
+import { inflateSync } from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const poster = vi.hoisted(() => ({
@@ -204,5 +205,52 @@ describe("buildStockPdf", () => {
       new Uint8Array(Buffer.from(DEJAVU_BOLD_B64, "base64")),
     );
     expect(Buffer.from(pdf.slice(0, 5)).toString("latin1")).toBe("%PDF-");
+  });
+
+  it("paints negative leftovers in the calm danger red, and only them", async () => {
+    const snap = (quantity: number) => ({
+      store_id: 7,
+      storage_id: 12,
+      taken_at: new Date().toISOString(),
+      status: "ok" as const,
+      categories: [
+        {
+          category_id: "5",
+          category_name: "Вареники",
+          items: [
+            { product_id: 1, name: "Вареники з вишнею", unit: "кг", quantity: 2.5 },
+            { product_id: 2, name: "Вареники з сиром", unit: "кг", quantity },
+          ],
+        },
+      ],
+      total_items: 2,
+      total_in_stock: quantity > 0 ? 2 : 1,
+    });
+    // Page content streams are Flate-compressed: inflate every stream and join.
+    const render = async (q: number) => {
+      const pdf = Buffer.from(
+        await buildStockPdf(
+          snap(q),
+          { storeName: "Кварц" },
+          new Uint8Array(Buffer.from(DEJAVU_REGULAR_B64, "base64")),
+          new Uint8Array(Buffer.from(DEJAVU_BOLD_B64, "base64")),
+        ),
+      );
+      const text = pdf.toString("latin1");
+      const out: string[] = [];
+      for (const m of text.matchAll(/stream\r?\n/g)) {
+        const start = (m.index ?? 0) + m[0].length;
+        const end = text.indexOf("endstream", start);
+        try {
+          out.push(inflateSync(pdf.subarray(start, end)).toString("latin1"));
+        } catch {
+          // not a Flate stream (or trailing bytes) — skip
+        }
+      }
+      return out.join("\n");
+    };
+    // NEG_INK = rgb(0.729, 0.102, 0.102) as a fill-colour operator in the page stream.
+    expect(await render(-2.961)).toContain("0.729 0.102 0.102 rg");
+    expect(await render(0)).not.toContain("0.729 0.102 0.102 rg");
   });
 });

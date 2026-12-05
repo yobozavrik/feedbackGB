@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 import { getServerSupabase } from "@/lib/supabase";
-import { getSellerStores } from "@/lib/stock";
+import { getSellerStores, isStockExcludedStore } from "@/lib/stock";
 
 type Supabase = NonNullable<ReturnType<typeof getServerSupabase>>;
 
@@ -27,6 +27,7 @@ export async function authorizeStockStore(req: Request): Promise<StockStoreAcces
 
   const storeId = Number(new URL(req.url).searchParams.get("store_id"));
   if (!Number.isInteger(storeId) || storeId <= 0) return deny("invalid_store", 400);
+  if (isStockExcludedStore(storeId)) return deny("store_excluded", 404);
 
   const supabase = getServerSupabase();
   if (!supabase) return deny("db_error", 503);

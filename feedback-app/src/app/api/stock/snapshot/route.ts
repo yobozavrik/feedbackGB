@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 import { getServerSupabase } from "@/lib/supabase";
 import { getPosterToken } from "@/lib/poster";
-import { buildStoreStockSnapshot, getSellerStores } from "@/lib/stock";
+import { buildStoreStockSnapshot, getSellerStores, isStockExcludedStore } from "@/lib/stock";
 import { isStockLiveEnabled } from "@/lib/stockAccess";
 
 export const runtime = "nodejs";
@@ -24,6 +24,9 @@ export async function GET(req: Request) {
   const storeId = Number(new URL(req.url).searchParams.get("store_id"));
   if (!Number.isInteger(storeId) || storeId <= 0) {
     return NextResponse.json({ error: "invalid_store" }, { status: 400 });
+  }
+  if (isStockExcludedStore(storeId)) {
+    return NextResponse.json({ error: "store_excluded" }, { status: 404 });
   }
 
   const supabase = getServerSupabase();

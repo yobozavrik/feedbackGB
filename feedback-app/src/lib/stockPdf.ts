@@ -20,6 +20,9 @@ const INK = rgb(0.11, 0.14, 0.24);
 const MUTED = rgb(0.45, 0.46, 0.52);
 const ZEBRA = rgb(0.968, 0.972, 0.984);
 const RULE = rgb(0.86, 0.88, 0.93);
+// Negative leftovers: the app's danger / danger-soft (#BA1A1A on #FDE8E8) — a calm red, not alarm red.
+const NEG_INK = rgb(0.729, 0.102, 0.102);
+const NEG_BG = rgb(0.992, 0.91, 0.91);
 
 function sanitize(text: string): string {
   return (text ?? "")
@@ -141,6 +144,17 @@ export async function buildStockPdf(
     return doc.save();
   }
 
+  const negativeCount = snapshot.categories.reduce(
+    (n, c) => n + c.items.filter((i) => i.quantity < 0).length,
+    0,
+  );
+  if (negativeCount > 0) {
+    const note = `Від’ємні залишки: ${negativeCount} — виділено червоним`;
+    page.drawRectangle({ x: MARGIN, y: y - 6, width: CONTENT_W, height: 20, color: NEG_BG });
+    page.drawText(fit(note, font, 10, CONTENT_W - 20), { x: MARGIN + 10, y, size: 10, font, color: NEG_INK });
+    y -= 28;
+  }
+
   for (const cat of snapshot.categories) {
     if (y - (CAT_H + ROW_H) < 48) newPage(true);
 
@@ -166,16 +180,20 @@ export async function buildStockPdf(
 
     cat.items.forEach((item, idx) => {
       if (y - ROW_H < 44) newPage(true);
-      if (idx % 2 === 1) {
+      const negative = item.quantity < 0;
+      if (negative) {
+        page.drawRectangle({ x: MARGIN, y: y - 5, width: CONTENT_W, height: ROW_H, color: NEG_BG });
+      } else if (idx % 2 === 1) {
         page.drawRectangle({ x: MARGIN, y: y - 5, width: CONTENT_W, height: ROW_H, color: ZEBRA });
       }
       const inStock = item.quantity > 0;
+      const ink = negative ? NEG_INK : inStock ? INK : MUTED;
       page.drawText(fit(item.name, font, 10.5, CONTENT_W - 110), {
         x: MARGIN + 10,
         y,
         size: 10.5,
         font,
-        color: inStock ? INK : MUTED,
+        color: ink,
       });
       const qty = `${fmtQty(item.quantity)} ${item.unit ?? ""}`.trim();
       page.drawText(sanitize(qty), {
@@ -183,7 +201,7 @@ export async function buildStockPdf(
         y,
         size: 10.5,
         font: bold,
-        color: inStock ? INK : MUTED,
+        color: ink,
       });
       y -= ROW_H;
     });

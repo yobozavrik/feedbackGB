@@ -51,6 +51,20 @@ export const EXCLUDED_CATEGORY_IDS = new Set<string>([
 ]);
 
 /**
+ * Stores left out of «Залишки» entirely (business decision 2026-12-05): no
+ * 15:00 cut, not offered in the store picker, no stock reads, and their
+ * sellers get no «Залишки готові» notification unless they also have a
+ * store that is in. Write-offs are not affected.
+ */
+export const STOCK_EXCLUDED_STORE_IDS = new Set<number>([
+  24, // Берегомет — no single Poster storage
+]);
+
+export function isStockExcludedStore(storeId: number): boolean {
+  return STOCK_EXCLUDED_STORE_IDS.has(storeId);
+}
+
+/**
  * Resolves the single storage backing a store (spot). Returns null when the
  * mapping is missing or ambiguous (more than one storage), per
  * POSTER_STORE_STORAGE_REFERENCE rules.

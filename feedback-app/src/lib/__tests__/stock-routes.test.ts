@@ -298,3 +298,35 @@ describe("/api/stock/stores", () => {
     expect((await storesGET()).status).toBe(500);
   });
 });
+
+describe("store excluded from «Залишки» (Берегомет, 24)", () => {
+  it.each([
+    ["snapshot", snapshotGET],
+    ["report", reportGET],
+    ["daily", dailyGET],
+    ["daily/report", dailyReportGET],
+  ] as const)("/api/stock/%s answers 404 store_excluded, even for its own seller", async (name, GET) => {
+    state.sellerStores = [{ id: 24, name: "Берегомет", kind: "home" }];
+    const res = await GET(url(name, "24"));
+    expect(res.status).toBe(404);
+    expect((await res.json()).error).toBe("store_excluded");
+    expect(state.snapshotCalls).toEqual([]);
+  });
+
+  it("is dropped from a seller's list and counted as excluded", async () => {
+    state.sellerStores = [
+      { id: 24, name: "Берегомет", kind: "home" },
+      { id: 7, name: "Центр", kind: "replacement" },
+    ];
+    const body = await (await storesGET()).json();
+    expect(body.stores).toEqual([{ id: 7, name: "Центр", kind: "replacement" }]);
+    expect(body.excluded).toBe(1);
+  });
+
+  it("is dropped from the admin list", async () => {
+    state.actor = { role: "admin", is_active: true };
+    state.storesView = { data: [{ id: 24, name: "Берегомет" }, { id: 7, name: "Центр" }], error: null };
+    const body = await (await storesGET()).json();
+    expect(body.stores.map((s: { id: number }) => s.id)).toEqual([7]);
+  });
+});

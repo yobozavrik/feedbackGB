@@ -1,5 +1,6 @@
 import {
   buildStoreStockSnapshot,
+  isStockExcludedStore,
   loadPosterCatalog,
   type PosterCatalog,
   type StockCategory,
@@ -76,7 +77,7 @@ export function addDays(date: string, days: number): string {
 // Persistence boundary (Supabase in prod, in-memory in tests).
 
 export interface StockDailyRepo {
-  /** Active store ids (v_stores.is_active). */
+  /** Active store ids (v_stores.is_active), minus STOCK_EXCLUDED_STORE_IDS. */
   listStoreIds(): Promise<number[]>;
   getRowsForDate(date: string): Promise<Pick<DailyRow, "store_id" | "status" | "attempts">[]>;
   upsertRows(rows: DailyRow[]): Promise<void>;
@@ -85,7 +86,7 @@ export interface StockDailyRepo {
   /** Compare-and-set: true only for the first caller of the day. */
   claimNotify(date: string): Promise<boolean>;
   setNotifiedCount(date: string, count: number): Promise<void>;
-  /** Active sellers with a home store or an active replacement permission. */
+  /** Active sellers with a home store or an active replacement permission (excluded stores do not count). */
   listNotifiableSellerIds(): Promise<string[]>;
   insertNotifications(rows: StockNotification[]): Promise<void>;
 }
@@ -253,7 +254,7 @@ export function supabaseStockDailyRepo(db: Db): StockDailyRepo {
       const data = check(await db.from("v_stores").select("id, is_active"), "v_stores") as
         | { id: number; is_active: boolean }[]
         | null;
-      return (data ?? []).filter((s) => s.is_active).map((s) => s.id);
+      return (data ?? []).filter((s) => s.is_active && !isStockExcludedStore(s.id)).map((s) => s.id);
     },
     async getRowsForDate(date) {
       const data = check(
@@ -302,12 +303,17 @@ export function supabaseStockDailyRepo(db: Db): StockDailyRepo {
     async listNotifiableSellerIds() {
       const [usersRes, permsRes] = await Promise.all([
         db.from("users").select("id, store_id").eq("role", "seller").eq("is_active", true),
-        db.from("seller_store_permissions").select("seller_id").is("revoked_at", null),
+        db.from("seller_store_permissions").select("seller_id, store_id").is("revoked_at", null),
       ]);
       const users = (check(usersRes, "users") ?? []) as { id: string; store_id: number | null }[];
-      const perms = (check(permsRes, "permissions") ?? []) as { seller_id: string }[];
-      const withPermission = new Set(perms.map((p) => p.seller_id));
-      return users.filter((u) => u.store_id != null || withPermission.has(u.id)).map((u) => u.id);
+      const perms = (check(permsRes, "permissions") ?? []) as { seller_id: string; store_id: number }[];
+      // A seller whose only stores are excluded from «Залишки» has nothing to open.
+      const withPermission = new Set(
+        perms.filter((p) => !isStockExcludedStore(Number(p.store_id))).map((p) => p.seller_id),
+      );
+      return users
+        .filter((u) => (u.store_id != null && !isStockExcludedStore(u.store_id)) || withPermission.has(u.id))
+        .map((u) => u.id);
     },
     async insertNotifications(rows) {
       check(await db.from("notifications").insert(rows), "notifications_insert");
