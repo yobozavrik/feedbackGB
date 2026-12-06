@@ -16,6 +16,15 @@ import {
 } from "@/components/icons";
 import { DEFAULT_MIN_DIMENSION } from "@/lib/photoCompression";
 import { dataUrlToBlob } from "@/lib/dataUrlBlob";
+import {
+  deleteWriteoffDraft,
+  draftDisposition,
+  isDraftStale,
+  loadWriteoffDraft,
+  saveWriteoffDraft,
+  WRITEOFF_REQUEST_TIMEOUT_MS,
+  type WriteoffDraft,
+} from "@/lib/writeoffDraft";
 
 /**
  * «Списання хлібу» (plan §13): A — positions + mandatory photo, B — confirm,
@@ -139,7 +148,12 @@ const ERROR_TEXT: Record<string, { title: string; text: string; canRetry: boolea
   },
   network: {
     title: "Немає зв'язку",
-    text: "Перевірте інтернет і натисніть «Повторити». Двічі акт не проведеться.",
+    text: "Акт збережено на телефоні. Перевірте інтернет і натисніть «Повторити». Двічі акт не проведеться.",
+    canRetry: true,
+  },
+  timeout: {
+    title: "Сервер не відповів вчасно",
+    text: "Акт міг уже провестися. Натисніть «Повторити» — спершу перевіримо, чи він є, другого переміщення не буде. Акт збережено на телефоні.",
     canRetry: true,
   },
   in_progress: {
@@ -285,6 +299,12 @@ export function WriteoffForm() {
     });
   }, []);
   const csidRef = useRef<string>(crypto.randomUUID());
+  // Logged-in user (drafts are kept per user on a shared phone).
+  const [uid, setUid] = useState<string | null>(null);
+  // An act left unfinished on this phone by an earlier visit (no answer came).
+  const [orphanDraft, setOrphanDraft] = useState<WriteoffDraft | null>(null);
+  // Set while «Повторити» must resend a resumed draft rather than the form.
+  const draftRef = useRef<WriteoffDraft | null>(null);
   const sentRef = useRef(false); // csid already used for a request
   const cameraRef = useRef<HTMLInputElement>(null);
 
@@ -295,6 +315,32 @@ export function WriteoffForm() {
       sentRef.current = false;
     }
   }, []);
+
+  // Who is logged in + an unfinished act of theirs on this phone.
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/auth/me", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as { user?: { uid?: string } | null };
+        const id = data.user?.uid ?? null;
+        if (!active || !id) return;
+        setUid(id);
+        const d = await loadWriteoffDraft(id);
+        if (active && d) setOrphanDraft(d);
+      } catch {
+        // offline: no draft banner, the form itself shows the error
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (step === "select") draftRef.current = null;
+  }, [step]);
 
   // Stores
   useEffect(() => {
@@ -401,37 +447,77 @@ export function WriteoffForm() {
     }
   }
 
-  const submit = useCallback(async () => {
-    if (selected == null || !photo || chosen.length === 0 || submitting) return;
-    setSubmitting(true);
-    setNotice(null);
-    setStep("result");
-    setResult({ kind: "checking", title: "Проводимо акт…", text: "Зберігаємо фото і створюємо переміщення в Poster." });
-    sentRef.current = true;
+  /**
+   * Sends one act and shows the outcome. The draft is written to the phone
+   * BEFORE the request (offline plan, stage 1): a dropped connection or a
+   * closed WebView keeps positions + photo + the same client_submission_id.
+   */
+  const sendAct = useCallback(
+    async (d: WriteoffDraft) => {
+      setSubmitting(true);
+      setNotice(null);
+      setStep("result");
+      setResult({ kind: "checking", title: "Проводимо акт…", text: "Зберігаємо фото і створюємо переміщення в Poster." });
+      if (d.uid) await saveWriteoffDraft(d);
 
-    const send = async (): Promise<{ status: number; body: Record<string, unknown> } | null> => {
       const form = new FormData();
-      form.set("store_id", String(selected));
-      form.set("client_submission_id", csidRef.current);
-      form.set("items", JSON.stringify(chosen.map((it) => ({ product_id: it.product_id, num: it.num }))));
-      if (routeBusy && canConfirmSecond && confirmSecond) form.set("confirm_second", "1");
-      const ext = photo.blob.type === "image/webp" ? "webp" : "jpg";
-      form.set("photo", photo.blob, `writeoff.${ext}`);
+      form.set("store_id", String(d.store_id));
+      form.set("client_submission_id", d.csid);
+      form.set("items", JSON.stringify(d.items.map((it) => ({ product_id: it.product_id, num: it.num }))));
+      if (d.confirm_second) form.set("confirm_second", "1");
+      const ext = d.photo.type === "image/webp" ? "webp" : "jpg";
+      form.set("photo", d.photo, `writeoff.${ext}`);
+
+      // No answer within the timeout is an unknown outcome, never a failure:
+      // the server may still be writing to Poster. «Повторити» resends the
+      // same id — the server then finds the act instead of making a second one.
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), WRITEOFF_REQUEST_TIMEOUT_MS);
+      let res: { status: number; body: Record<string, unknown> } | null = null;
+      let timedOut = false;
       try {
-        const res = await fetch("/api/writeoff", { method: "POST", body: form });
-        const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-        return { status: res.status, body };
+        const r = await fetch("/api/writeoff", { method: "POST", body: form, signal: controller.signal });
+        res = { status: r.status, body: (await r.json().catch(() => ({}))) as Record<string, unknown> };
       } catch {
-        return null;
+        timedOut = controller.signal.aborted;
+      } finally {
+        clearTimeout(timer);
       }
-    };
+      if (d.uid && draftDisposition(res) === "drop") await deleteWriteoffDraft(d.uid);
+      return { res, timedOut };
+    },
+    [],
+  );
+
+  const submit = useCallback(async () => {
+    if (submitting) return;
+    const resend = draftRef.current;
+    let d: WriteoffDraft;
+    if (resend) {
+      d = resend;
+    } else {
+      if (selected == null || !photo || chosen.length === 0) return;
+      d = {
+        uid: uid ?? "",
+        csid: csidRef.current,
+        store_id: selected,
+        store_name: store?.name ?? "",
+        items: chosen.map((it) => ({ product_id: it.product_id, num: it.num, name: it.name })),
+        total_qty: total,
+        photo: photo.blob,
+        saved_at: new Date().toISOString(),
+        sent: true,
+        confirm_second: routeBusy && canConfirmSecond && confirmSecond,
+      };
+    }
+    sentRef.current = true;
 
     try {
       // One request. After an unknown outcome the server has already read the
       // route once; the next try («Повторити», ≥ 1 min later) reads it again.
-      const res = await send();
+      const { res, timedOut } = await sendAct(d);
       if (!res) {
-        setResult(errorView("network"));
+        setResult(errorView(timedOut ? "timeout" : "network"));
         return;
       }
       const b = res.body;
@@ -461,7 +547,21 @@ export function WriteoffForm() {
     } finally {
       setSubmitting(false);
     }
-  }, [selected, photo, chosen, submitting, total, routeBusy, canConfirmSecond, confirmSecond]);
+  }, [selected, photo, chosen, submitting, total, routeBusy, canConfirmSecond, confirmSecond, uid, store, sendAct]);
+
+  /** «Завершити акт»: the unfinished act from the phone goes out again with ITS id. */
+  const resumeDraft = useCallback(() => {
+    if (!orphanDraft || submitting) return;
+    draftRef.current = orphanDraft;
+    setOrphanDraft(null);
+    void submit();
+  }, [orphanDraft, submitting, submit]);
+
+  const dropDraft = useCallback(async () => {
+    if (!orphanDraft) return;
+    await deleteWriteoffDraft(orphanDraft.uid);
+    setOrphanDraft(null);
+  }, [orphanDraft]);
 
   /**
    * «Скасувати й змінити»: a failed act (Poster rejected it) is cancelled on
@@ -482,6 +582,8 @@ export function WriteoffForm() {
       }
       csidRef.current = crypto.randomUUID();
       sentRef.current = false;
+      draftRef.current = null;
+      if (uid) void deleteWriteoffDraft(uid);
       setResult(null);
       setNotice("Попередній акт скасовано. Перевірте позиції й надішліть знову.");
       setStep("select");
@@ -491,7 +593,7 @@ export function WriteoffForm() {
     } finally {
       setCancelling(false);
     }
-  }, [result, cancelling]);
+  }, [result, cancelling, uid]);
 
   const resetForNew = useCallback(() => {
     setQty({});
@@ -501,6 +603,7 @@ export function WriteoffForm() {
     setNotice(null);
     csidRef.current = crypto.randomUUID();
     sentRef.current = false;
+    draftRef.current = null;
     setStep("select");
     if (selected != null) void loadCatalog(selected);
     window.scrollTo({ top: 0 });
@@ -749,6 +852,49 @@ export function WriteoffForm() {
         <div className="callout callout-info mb-3">
           <InfoIcon size={18} className="callout-icon" />
           <div className="flex-1">{notice}</div>
+        </div>
+      ) : null}
+
+      {orphanDraft ? (
+        <div className="callout callout-warning mb-3" data-testid="writeoff-draft">
+          <AlertTriangleIcon size={18} className="callout-icon" />
+          <div className="flex-1">
+            {isDraftStale(orphanDraft, new Date()) ? (
+              <>
+                <span className="callout-title">Незавершений акт від {kyivDateTime(orphanDraft.saved_at)}</span>
+                {orphanDraft.store_name} · {orphanDraft.total_qty} шт. Відповіді від сервера тоді не було. Перевірте
+                «Мої акти»: якщо акта там немає — створіть новий сьогодні. Акт минулого дня з телефона не надсилається.
+                <button type="button" className="btn-ghost mt-2.5 !h-10 w-full" onClick={() => void dropDraft()}>
+                  Видалити з телефона
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="callout-title">Незавершений акт о {kyivTime(orphanDraft.saved_at)}</span>
+                {orphanDraft.store_name} · {orphanDraft.total_qty} шт ·{" "}
+                {orphanDraft.items.length} {positionsWord(orphanDraft.items.length)}. Зв&apos;язок обірвався під час
+                відправки. Натисніть «Завершити акт» — спершу перевіримо, чи акт уже є, двічі він не проведеться.
+                <div className="mt-2.5 flex gap-2">
+                  <button
+                    type="button"
+                    className="btn-ghost !h-10 flex-1"
+                    disabled={submitting}
+                    onClick={() => void dropDraft()}
+                  >
+                    Видалити
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary !h-10 flex-1"
+                    disabled={submitting}
+                    onClick={resumeDraft}
+                  >
+                    Завершити акт
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       ) : null}
 
