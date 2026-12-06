@@ -619,6 +619,66 @@ diff пише тригер БД, він не знає про текстовий 
 що звʼязаний з `feedback_id`. У UI `/admin/audit` обидва рядки видно
 поряд із сортуванням за `occurred_at`.
 
+### 4.6 Списання хлібу (акт → переміщення Poster)
+
+Продавчиня (або адмін) відправляє акт; `POST /api/writeoff` синхронно створює
+**одне** переміщення Poster «склад магазину → 54 «Списання ХЛІБА»». Перед і
+після кожного запису маршрут дня перечитується з Poster. Переміщення робиться
+токеном власника Poster, тому **хто списав — видно тільки в коментарі**:
+`автор: <users.full_name>` того, хто відправив акт (`created_by` = `uid` з
+PIN-сесії). Імʼя чекаємо ≤ 3 с; немає / помилка / таймаут → коментар без
+автора, списання не блокується. При «Повторити» автором лишається той, хто
+створив акт.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant S as 👤 Продавчиня / адмін (PIN-сесія)
+    participant API as POST /api/writeoff
+    participant DB as Supabase (users, bread_writeoffs)
+    participant ST as Storage (bread-writeoff-photos)
+    participant P as Poster API
+    participant TG as Telegram (група звіту)
+
+    S->>API: позиції + фото + client_submission_id (cookie fbgb_session)
+    API->>API: verifySession → uid (імʼя з форми не приймається)
+    API->>DB: users(role) + магазини, відкритий акт магазину?
+    alt є posting / uncertain / failed
+        API-->>S: 409 open_act_exists
+    end
+    API->>P: getSpots, getStorages, getStorageLeftovers (ланцюг 1–4)
+    API->>P: getMoves(сьогодні) + getMove — маршрут склад → 54
+    alt на маршруті вже є переміщення (не адмін-підтвердження)
+        API-->>S: 409 route_has_moving_today
+    end
+    API->>DB: INSERT bread_writeoffs (status posting, created_by = uid)
+    API->>ST: upload фото (до Poster — без фото переміщення не буває)
+
+    API->>P: маршрут ще раз (перед записом)
+    alt наше переміщення вже є (код акта в коментарі + той самий вміст)
+        Note right of API: привʼязати, без POST
+    else чуже переміщення
+        API->>DB: uncertain / route_conflict
+    else маршрут порожній
+        API->>DB: users.full_name WHERE id = created_by
+        Note right of API: чекаємо ≤ 3 с (AUTHOR_LOOKUP_TIMEOUT_MS),<br/>немає / помилка / таймаут → коментар без автора
+        API->>P: storage.createMoving — ОДИН раз<br/>коментар «Списання хлібу · магазин · акт XXXXXXXX ·<br/>автор: ПІБ · фото: /api/r/writeoff/{id}»
+        alt помилка / відповідь без id
+            API->>P: маршрут ще раз → зʼявилось наше? привʼязати : failed / uncertain
+        end
+    end
+
+    API->>P: getMove(id) + маршрут — приймання (хвилина, склади, тип 2, штуки, одне на маршруті)
+    API->>DB: posted, poster_moving_id, last_error = результат приймання
+    API->>DB: перечитати рядок (квитанція)
+    API->>TG: фото + підпис (без автора)
+    API-->>S: 200 «Проведено», номер переміщення
+```
+
+(Джерело: [`diagrams/10-seq-bread-writeoff.mmd`](./diagrams/10-seq-bread-writeoff.mmd).
+Помилки й ручні дії — `docs/BREAD_WRITEOFF_LIVE_RUN_2026-12-04.md`; збої
+навколо автора — `docs/BREAD_WRITEOFF_AUTHOR_FAILURES_2026-12-06.md`.)
+
 ---
 
 ## 5. Не-функціональні вимоги
