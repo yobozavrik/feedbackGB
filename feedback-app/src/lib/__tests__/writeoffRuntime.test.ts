@@ -49,7 +49,7 @@ describe("authorName — the users read behind the comment", () => {
     expect(await d.authorName!("u1")).toBeNull();
   });
 
-  it("S20 GAP: the app shows display_label, the comment takes full_name", async () => {
+  it("S20 decided 2026-12-06: the comment takes full_name (real name), not display_label", async () => {
     const d = buildWriteoffDeps(usersDb({ data: { full_name: "Повне Ім'я", display_label: "Як в додатку" }, error: null }), "t", "X");
     expect(await d.authorName!("u1")).toBe("Повне Ім'я");
   });

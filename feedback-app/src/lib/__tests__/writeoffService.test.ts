@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { PosterApiError } from "@/lib/poster";
 import {
   actCodeFor,
+  AUTHOR_LOOKUP_TIMEOUT_MS,
   buildMovingComment,
   computeLines,
   findExistingMoving,
@@ -682,7 +683,7 @@ describe("Telegram caption", () => {
 
 // ---------------------------------------------------------------------------
 // 20 failure scenarios around the author in the Poster comment (2026-12-06).
-// Each test pins today's behaviour; "GAP" marks a known weak spot (see
+// Each test pins today's behaviour (see
 // docs/BREAD_WRITEOFF_AUTHOR_FAILURES_2026-12-06.md). Scenario 20 (display_label)
 // lives in writeoffRuntime.test.ts.
 describe("failure scenarios — author in the moving comment", () => {
@@ -702,14 +703,27 @@ describe("failure scenarios — author in the moving comment", () => {
     expect(commentOf(poster)).not.toContain("автор");
   });
 
-  it("S03 GAP: users read hangs → the act waits before the POST (no timeout on the lookup)", async () => {
-    const { d, poster } = deps({ authorName: () => new Promise<string | null>(() => {}) });
-    const outcome = await Promise.race([
-      processAct(act(), "new", d, JPEG).then(() => "done"),
-      new Promise((r) => setTimeout(() => r("still waiting"), 200)),
-    ]);
-    expect(outcome).toBe("still waiting");
-    expect(poster.createMoving).not.toHaveBeenCalled();
+  it("S03 users read hangs → after 3 s the moving goes without the author", async () => {
+    vi.useFakeTimers();
+    try {
+      const { d, poster } = deps({ authorName: () => new Promise<string | null>(() => {}) });
+      const run = processAct(act(), "new", d, JPEG);
+      await vi.advanceTimersByTimeAsync(AUTHOR_LOOKUP_TIMEOUT_MS - 1);
+      expect(poster.createMoving).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect((await run).status).toBe("posted");
+      expect(poster.createMoving).toHaveBeenCalledTimes(1);
+      expect(commentOf(poster)).not.toContain("автор");
+      expect(commentOf(poster)).toContain("акт 3F9A12C0");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("S03b a synchronous throw in the lookup is treated as «no author»", async () => {
+    const { d, poster } = deps({ authorName: () => { throw new Error("boom"); } });
+    expect((await processAct(act(), "new", d, JPEG)).status).toBe("posted");
+    expect(commentOf(poster)).not.toContain("автор");
   });
 
   it("S04 «·» and line breaks in the name → fields stay apart, act code still read back", async () => {

@@ -345,6 +345,30 @@ export async function findExistingMoving(act: ActRow, poster: WriteoffDeps["post
 /** last_error codes left by an attempt that sent (or may have sent) a POST to Poster. */
 export const POST_ATTEMPT_ERRORS = new Set(["poster_rejected", "poster_uncertain", "stuck_posting"]);
 
+/** How long the author's name may take before the moving goes without it. */
+export const AUTHOR_LOOKUP_TIMEOUT_MS = 3_000;
+
+/**
+ * The author's name for the comment, or null. Never throws and never waits
+ * longer than AUTHOR_LOOKUP_TIMEOUT_MS: a hung users read must not hold the
+ * write-off (the act code in the comment still ties the moving to the act).
+ */
+async function lookupAuthor(deps: WriteoffDeps, userId: string): Promise<string | null> {
+  if (!deps.authorName) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), AUTHOR_LOOKUP_TIMEOUT_MS);
+  });
+  try {
+    const lookup = Promise.resolve()
+      .then(() => deps.authorName!(userId))
+      .catch(() => null);
+    return await Promise.race([lookup, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export interface ProcessOptions {
   /**
    * The route already had movings this day and an admin confirmed a second
@@ -429,8 +453,8 @@ export async function processAct(
       return stop("uncertain", "route_conflict");
     } else {
       // 2b. Exactly one POST.
-      // Unknown author must not block the write-off: the act code still ties it to us.
-      const author = deps.authorName ? await deps.authorName(act.created_by).catch(() => null) : null;
+      // Unknown or slow author must not block the write-off: the act code still ties it to us.
+      const author = await lookupAuthor(deps, act.created_by);
       const comment = buildMovingComment(deps.storeName, act.act_code, deps.linkFor(act.id), author);
       let failure: { status: "failed" | "uncertain"; error: "poster_rejected" | "poster_uncertain" } | null = null;
       try {
