@@ -114,6 +114,12 @@ export interface WriteoffDeps {
   dryRun: boolean;
   /** Public photo link (/api/r/writeoff/<id>) or null when no base URL is known. */
   linkFor(actId: string): string | null;
+  /**
+   * Name of the act's author (users.full_name) for the Poster comment: the
+   * moving itself is made with the owner's Poster token, so the comment is the
+   * only place Poster shows who wrote the bread off. null = unknown.
+   */
+  authorName?(userId: string): Promise<string | null>;
   storeName: string;
   now(): Date;
 }
@@ -234,8 +240,16 @@ export function computeLines(
 }
 
 /** Comment on the Poster moving. Poster's limit is unknown — stay short. */
-export function buildMovingComment(storeName: string, actCode: string, link: string | null): string {
-  const base = `Списання хлібу · ${storeName.slice(0, 60)} · акт ${actCode}`;
+export function buildMovingComment(
+  storeName: string,
+  actCode: string,
+  link: string | null,
+  author: string | null = null,
+): string {
+  let base = `Списання хлібу · ${storeName.slice(0, 60)} · акт ${actCode}`;
+  // «·» separates the fields, so keep it (and line breaks) out of the name.
+  const who = (author ?? "").replace(/[·\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  if (who) base += ` · автор: ${who}`;
   return link ? `${base} · фото: ${link}` : base;
 }
 
@@ -415,7 +429,9 @@ export async function processAct(
       return stop("uncertain", "route_conflict");
     } else {
       // 2b. Exactly one POST.
-      const comment = buildMovingComment(deps.storeName, act.act_code, deps.linkFor(act.id));
+      // Unknown author must not block the write-off: the act code still ties it to us.
+      const author = deps.authorName ? await deps.authorName(act.created_by).catch(() => null) : null;
+      const comment = buildMovingComment(deps.storeName, act.act_code, deps.linkFor(act.id), author);
       let failure: { status: "failed" | "uncertain"; error: "poster_rejected" | "poster_uncertain" } | null = null;
       try {
         movingId = await deps.poster.createMoving(movingBody(act, comment));

@@ -224,6 +224,15 @@ describe("helpers", () => {
     expect(body).not.toHaveProperty("moving[to_storage_id]");
     expect(buildMovingComment("X", "AB", null)).toBe("Списання хлібу · X · акт AB");
   });
+
+  it("comment names the act's author (the moving is made with the owner's token)", () => {
+    expect(buildMovingComment("Кварц", "3F9A12C0", "https://h/x", "Олена Петренко")).toBe(
+      "Списання хлібу · Кварц · акт 3F9A12C0 · автор: Олена Петренко · фото: https://h/x",
+    );
+    // A «·» or line break in a name must not break the field layout; empty name = no field.
+    expect(buildMovingComment("X", "AB", null, " Іра · Бо\nндар ")).toBe("Списання хлібу · X · акт AB · автор: Іра Бо ндар");
+    expect(buildMovingComment("X", "AB", null, "   ")).toBe("Списання хлібу · X · акт AB");
+  });
 });
 
 describe("findExistingMoving (retry after an unknown or failed create)", () => {
@@ -296,6 +305,24 @@ describe("processAct", () => {
     expect(updates[0]).toMatchObject({ status: "posted", poster_moving_id: 189512, last_error: null });
     expect(telegram.send).toHaveBeenCalledWith(JPEG, "image/jpeg", "caption");
     expect(updates[1]).toMatchObject({ tg_message_id: 555, tg_attempts: 1 });
+  });
+
+  it("comment carries the author looked up by created_by; act code stays recognisable", async () => {
+    const authorName = vi.fn(async (_uid: string) => "Олена Петренко");
+    const { d, poster } = deps({ authorName });
+    const res = await processAct(act(), "new", d, JPEG);
+    expect(res.status).toBe("posted");
+    expect(authorName).toHaveBeenCalledWith(act().created_by);
+    const comment = poster.createMoving.mock.calls[0][0]["moving[comment]"];
+    expect(comment).toContain("акт 3F9A12C0 · автор: Олена Петренко · фото:");
+  });
+
+  it("an author lookup failure never blocks the write-off", async () => {
+    const { d, poster } = deps({ authorName: vi.fn().mockRejectedValue(new Error("db down")) });
+    const res = await processAct(act(), "new", d, JPEG);
+    expect(res.status).toBe("posted");
+    expect(poster.createMoving).toHaveBeenCalledTimes(1);
+    expect(poster.createMoving.mock.calls[0][0]["moving[comment]"]).not.toContain("автор");
   });
 
   it("DRY RUN: Poster is never called, act is posted with dry_run=true", async () => {

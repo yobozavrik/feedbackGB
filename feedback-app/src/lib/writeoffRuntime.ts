@@ -295,6 +295,12 @@ export function buildWriteoffDeps(db: Db, token: string, storeName: string): Wri
       }),
     dryRun,
     linkFor: writeoffPhotoLink,
+    async authorName(userId) {
+      const { data, error } = await db.from("users").select("full_name").eq("id", userId).maybeSingle();
+      if (error) return null;
+      const name = typeof data?.full_name === "string" ? data.full_name.trim() : "";
+      return name || null;
+    },
     storeName,
     now: () => new Date(),
   };
