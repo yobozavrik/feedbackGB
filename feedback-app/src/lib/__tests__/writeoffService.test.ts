@@ -679,3 +679,159 @@ describe("Telegram caption", () => {
     expect(c).toMatch(/… ще \d+ рядк\./);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 20 failure scenarios around the author in the Poster comment (2026-12-06).
+// Each test pins today's behaviour; "GAP" marks a known weak spot (see
+// docs/BREAD_WRITEOFF_AUTHOR_FAILURES_2026-12-06.md). Scenario 20 (display_label)
+// lives in writeoffRuntime.test.ts.
+describe("failure scenarios — author in the moving comment", () => {
+  const commentOf = (poster: ReturnType<typeof fakePoster>, call = 0) =>
+    poster.createMoving.mock.calls[call][0]["moving[comment]"] as string;
+
+  it("S01 users read fails (DB down) → write-off goes on, comment without author", async () => {
+    const { d, poster } = deps({ authorName: vi.fn().mockRejectedValue(new Error("db down")) });
+    const res = await processAct(act(), "new", d, JPEG);
+    expect(res).toMatchObject({ status: "posted", acceptance: null });
+    expect(commentOf(poster)).toBe("Списання хлібу · Центральний · акт 3F9A12C0 · фото: https://app.example/api/r/writeoff/3f9a12c0-5b1e-4c7a-9d2e-000000000001");
+  });
+
+  it("S02 author not found (user deleted) → no author field, act still ours", async () => {
+    const { d, poster } = deps({ authorName: vi.fn().mockResolvedValue(null) });
+    expect((await processAct(act(), "new", d, JPEG)).status).toBe("posted");
+    expect(commentOf(poster)).not.toContain("автор");
+  });
+
+  it("S03 GAP: users read hangs → the act waits before the POST (no timeout on the lookup)", async () => {
+    const { d, poster } = deps({ authorName: () => new Promise<string | null>(() => {}) });
+    const outcome = await Promise.race([
+      processAct(act(), "new", d, JPEG).then(() => "done"),
+      new Promise((r) => setTimeout(() => r("still waiting"), 200)),
+    ]);
+    expect(outcome).toBe("still waiting");
+    expect(poster.createMoving).not.toHaveBeenCalled();
+  });
+
+  it("S04 «·» and line breaks in the name → fields stay apart, act code still read back", async () => {
+    const { d, poster } = deps({ authorName: vi.fn().mockResolvedValue("Іра · Бондар\r\nакт") });
+    const res = await processAct(act(), "new", d, JPEG);
+    expect(res).toMatchObject({ status: "posted", acceptance: null });
+    expect(commentOf(poster).split(" · ")).toHaveLength(5);
+    expect(commentOf(poster)).toContain(" · автор: Іра Бондар акт · фото:");
+  });
+
+  it("S05 200-char name → cut to 60", async () => {
+    const { d, poster } = deps({ authorName: vi.fn().mockResolvedValue("Я".repeat(200)) });
+    await processAct(act(), "new", d, JPEG);
+    expect(commentOf(poster)).toContain(`автор: ${"Я".repeat(60)} · фото:`);
+  });
+
+  it("S06 name that looks like another act code → our code is still the one recognised", async () => {
+    const { d, poster } = deps({ authorName: vi.fn().mockResolvedValue("акт DEADBEEF") });
+    const res = await processAct(act(), "new", d, JPEG);
+    expect(res).toMatchObject({ status: "posted", acceptance: null, verified: true });
+    const route = await readRoute(act(), poster);
+    expect(route).toEqual([expect.objectContaining({ act_code: "3F9A12C0", exact: true })]);
+  });
+
+  it("S07 «&moving[to_storage]=1» in the name cannot change the request fields", () => {
+    const body = movingBody(act(), buildMovingComment("X", "3F9A12C0", null, "Іра&moving[to_storage]=1&ingredient[0][num]=999"));
+    const sent = new URLSearchParams(new URLSearchParams(body).toString());
+    expect(sent.get("moving[to_storage]")).toBe("54");
+    expect(sent.get("ingredient[0][num]")).toBe("8");
+    expect(sent.getAll("moving[to_storage]")).toHaveLength(1);
+    expect(sent.get("moving[comment]")).toContain("автор: Іра&moving[to_storage]=1");
+  });
+
+  it("S08 apostrophes, Latin and emoji are kept as typed", () => {
+    expect(buildMovingComment("X", "AB", null, "Дарʼя O'Neil Мар’яна 🙂")).toBe("Списання хлібу · X · акт AB · автор: Дарʼя O'Neil Мар’яна 🙂");
+  });
+
+  it("S09 name of separators only → no empty «автор:» field", () => {
+    expect(buildMovingComment("X", "AB", null, " · ·\n ")).toBe("Списання хлібу · X · акт AB");
+  });
+
+  it("S10 no public base URL → comment ends with the author, no photo link", async () => {
+    const { d, poster } = deps({ authorName: vi.fn().mockResolvedValue("Олена"), linkFor: () => null });
+    await processAct(act(), "new", d, JPEG);
+    expect(commentOf(poster)).toBe("Списання хлібу · Центральний · акт 3F9A12C0 · автор: Олена");
+  });
+
+  it("S11 longest possible comment stays bounded (store 60 + author 60 + link)", () => {
+    const link = "https://appfeedbackgb.vercel.app/api/r/writeoff/3f9a12c0-5b1e-4c7a-9d2e-000000000001";
+    const c = buildMovingComment("М".repeat(100), "3F9A12C0", link, "Я".repeat(100));
+    expect(c.length).toBeLessThanOrEqual(260);
+    expect(c).toMatch(/акт 3F9A12C0 · автор: Я{60} · фото: https:/);
+  });
+
+  it("S12 Poster rejects the moving → failed, one POST, name asked once", async () => {
+    const authorName = vi.fn().mockResolvedValue("Олена");
+    const { d, poster } = deps({ authorName });
+    poster.createMoving.mockRejectedValueOnce(new PosterApiError("poster_rejected", "34: comment too long"));
+    const res = await processAct(act(), "new", d, JPEG);
+    expect(res).toMatchObject({ status: "failed", error: "poster_rejected" });
+    expect(poster.createMoving).toHaveBeenCalledTimes(1);
+    expect(authorName).toHaveBeenCalledTimes(1);
+  });
+
+  it("S13 Poster answers without an id but the moving (with author) exists → adopted", async () => {
+    const poster = fakePoster();
+    const real = poster.createMoving.getMockImplementation()!;
+    poster.createMoving.mockImplementationOnce(async (b) => { await real(b); return null; });
+    const { d } = deps({ poster, authorName: vi.fn().mockResolvedValue("Олена") });
+    const res = await processAct(act(), "new", d, JPEG);
+    expect(res).toMatchObject({ status: "posted", moving_id: 189512, acceptance: null });
+    expect(poster.moves[0].comment).toContain("автор: Олена");
+  });
+
+  it("S14 Poster times out and nothing was created → uncertain, never a second POST", async () => {
+    const { d, poster } = deps({ authorName: vi.fn().mockResolvedValue("Олена") });
+    poster.createMoving.mockRejectedValueOnce(new PosterApiError("poster_unavailable"));
+    const res = await processAct(act(), "new", d, JPEG);
+    expect(res).toMatchObject({ status: "uncertain", error: "poster_uncertain" });
+    expect(poster.createMoving).toHaveBeenCalledTimes(1);
+  });
+
+  it("S15 hand-made moving with a copied comment (other act code) → route_conflict, no POST, no lookup", async () => {
+    const authorName = vi.fn().mockResolvedValue("Олена");
+    const { d, poster } = deps({ authorName }, [exactMove(188000, { comment: "Списання хлібу · Центральний · акт DEADBEEF · автор: Олена" })]);
+    const res = await processAct(act(), "new", d, JPEG);
+    expect(res).toMatchObject({ status: "uncertain", error: "route_conflict" });
+    expect(poster.createMoving).not.toHaveBeenCalled();
+    expect(authorName).not.toHaveBeenCalled();
+  });
+
+  it("S16 retry after an unknown outcome: our moving is there → adopted, no new comment, no lookup", async () => {
+    const authorName = vi.fn().mockResolvedValue("Олена");
+    const { d, poster } = deps({ authorName }, [exactMove(189000, { comment: "Списання хлібу · Центральний · акт 3F9A12C0 · автор: Олена · фото: x" })]);
+    const res = await processAct(act({ last_error: "poster_uncertain" }), "uncertain", d);
+    expect(res).toMatchObject({ status: "posted", moving_id: 189000 });
+    expect(poster.createMoving).not.toHaveBeenCalled();
+    expect(authorName).not.toHaveBeenCalled();
+  });
+
+  it("S17 admin presses «Повторити» on a seller's act → the comment names the seller (created_by)", async () => {
+    const authorName = vi.fn(async (uid: string) => (uid === "seller-1" ? "Продавчиня" : "Адмін"));
+    const { d, poster } = deps({ authorName });
+    await processAct(act({ created_by: "seller-1", last_error: "poster_rejected" }), "failed", d);
+    expect(authorName).toHaveBeenCalledWith("seller-1");
+    expect(commentOf(poster)).toContain("автор: Продавчиня");
+  });
+
+  it("S18 name changed between attempts → the retry writes the current name", async () => {
+    const authorName = vi.fn().mockResolvedValueOnce("Олена").mockResolvedValueOnce("Олена Коваль");
+    const { d, poster } = deps({ authorName });
+    poster.createMoving.mockRejectedValueOnce(new PosterApiError("poster_rejected", "x"));
+    expect((await processAct(act(), "new", d, JPEG)).status).toBe("failed");
+    expect((await processAct(act({ last_error: "poster_rejected" }), "failed", d)).status).toBe("posted");
+    expect(commentOf(poster, 1)).toContain("автор: Олена Коваль");
+  });
+
+  it("S19 dry run → no lookup, no POST", async () => {
+    const authorName = vi.fn().mockResolvedValue("Олена");
+    const { d, poster } = deps({ dryRun: true, telegram: null, authorName });
+    expect((await processAct(act(), "new", d, JPEG)).dry_run).toBe(true);
+    expect(authorName).not.toHaveBeenCalled();
+    expect(poster.createMoving).not.toHaveBeenCalled();
+  });
+});

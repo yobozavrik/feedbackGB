@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { claimAct } from "@/lib/writeoffRuntime";
+import { buildWriteoffDeps, claimAct } from "@/lib/writeoffRuntime";
 import type { ActRow } from "@/lib/writeoffService";
 
 /** Minimal PostgREST builder: records .eq() filters, answers with `rows`. */
@@ -30,5 +30,27 @@ describe("claimAct — compare-and-set", () => {
   it("posting without a known updated_at → refused, never a blind claim", async () => {
     const { db } = fakeDb([{ id: "a1" }]);
     expect(await claimAct(db, { ...base, updated_at: undefined }, "posting")).toBe(false);
+  });
+});
+
+describe("authorName — the users read behind the comment", () => {
+  function usersDb(result: { data: unknown; error: unknown }) {
+    const b = { select: vi.fn(() => b), eq: vi.fn(() => b), maybeSingle: vi.fn(async () => result) };
+    return { from: vi.fn(() => b) } as never;
+  }
+
+  it("S01b PostgREST error → null (comment without author)", async () => {
+    const d = buildWriteoffDeps(usersDb({ data: null, error: { code: "57014" } }), "t", "X");
+    expect(await d.authorName!("u1")).toBeNull();
+  });
+
+  it("S09b blank full_name → null", async () => {
+    const d = buildWriteoffDeps(usersDb({ data: { full_name: "   " }, error: null }), "t", "X");
+    expect(await d.authorName!("u1")).toBeNull();
+  });
+
+  it("S20 GAP: the app shows display_label, the comment takes full_name", async () => {
+    const d = buildWriteoffDeps(usersDb({ data: { full_name: "Повне Ім'я", display_label: "Як в додатку" }, error: null }), "t", "X");
+    expect(await d.authorName!("u1")).toBe("Повне Ім'я");
   });
 });
